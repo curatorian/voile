@@ -200,20 +200,6 @@ defmodule VoileWeb.OaiPmhController do
 
             send_xml_response(conn, xml)
 
-          {:ok, result} ->
-            request_params =
-              %{}
-              |> maybe_put(:metadataPrefix, metadata_prefix)
-              |> maybe_put(:from, from)
-              |> maybe_put(:until, until_param)
-              |> maybe_put(:set, set)
-              |> maybe_put(:resumptionToken, resumption_token)
-
-            xml =
-              XmlBuilder.build_response("ListIdentifiers", request_params, result, base_url)
-
-            send_xml_response(conn, xml)
-
           {:error, :cannot_disseminate_format} ->
             send_error(
               conn,
