@@ -69,8 +69,10 @@ defmodule Voile.Task.Catalog.Collection do
         Catalog.get_collection!(id)
         |> Repo.preload([:parent, :children])
 
-      # Check if the collection is accessible to public (members)
-      if collection.access_level != "public" do
+      # Check if the collection is accessible to public (members): only
+      # published, public collections are viewable on the frontend detail page.
+      # Draft/pending/archived and non-public ones stay staff-only (dashboard).
+      if collection.status != "published" or collection.access_level != "public" do
         {:error, :access_denied}
       else
         {items, total_pages} = load_items_for_collection(id, items_page)

@@ -412,9 +412,13 @@ defmodule VoileWeb.Dashboard.Catalog.ItemLive.Index do
     {:noreply, socket}
   end
 
+  # Whitelist before atom conversion — `_target` is client-controlled and
+  # String.to_atom/1 on arbitrary input grows the atom table forever.
+  @known_filter_fields ~w(status availability condition node_id location_id)
+
   defp get_target_field(params) do
     case params["_target"] do
-      [field | _] -> String.to_atom(field)
+      [field | _] -> if field in @known_filter_fields, do: String.to_atom(field)
       _ -> nil
     end
   end

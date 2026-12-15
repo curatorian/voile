@@ -13,8 +13,45 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
   import Ecto.Query
   import VoileWeb.Dashboard.Members.Management.Component
 
+  # Fields only editable by users with the `users.update` permission (or super
+  # admins). Librarians may open the Edit Member tab for basic profile fields;
+  # these privileged fields are stripped server-side so a crafted event cannot
+  # change a member's type (the staff/administrator slugs gate the dashboard),
+  # branch, confirmation status, membership dates, or suspension state.
+  @member_sensitive_params [
+    "user_type_id",
+    "node_id",
+    "confirmed_at",
+    "registration_date",
+    "expiry_date",
+    "last_login",
+    "last_login_ip",
+    "manually_suspended",
+    "suspension_reason",
+    "suspended_at",
+    "suspension_ends_at",
+    "suspended_by_id",
+    "password"
+  ]
+
   @impl true
   def mount(%{"id" => id}, _session, socket) do
+    # Gate the member detail page beyond the dashboard staff-slug check:
+    # callers need the members.lookup permission (librarians have it by default).
+    if Authorization.can?(socket.assigns.current_scope.user, "members.lookup") do
+      member_show_body(id, socket)
+    else
+      {:ok,
+       socket
+       |> put_flash(
+         :error,
+         gettext("Access Denied: You don't have permission to access this page")
+       )
+       |> push_navigate(to: ~p"/manage/members/management")}
+    end
+  end
+
+  defp member_show_body(id, socket) do
     case Ecto.UUID.cast(id) do
       {:ok, uuid} ->
         case Repo.get(User, uuid) do
@@ -176,30 +213,34 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
         %{"new_password" => new_password, "confirm_password" => confirm_password},
         socket
       ) do
-    member = socket.assigns.member
+    if can?(socket.assigns.current_scope.user, "users.update") do
+      member = socket.assigns.member
 
-    if new_password != confirm_password do
-      {:noreply, put_flash(socket, :error, "Passwords do not match")}
-    else
-      case Accounts.admin_update_user_password(member, %{
-             "password" => new_password,
-             "password_confirmation" => confirm_password
-           }) do
-        {:ok, _updated_member} ->
-          socket =
-            socket
-            |> put_flash(:info, "Password changed successfully")
+      if new_password != confirm_password do
+        {:noreply, put_flash(socket, :error, "Passwords do not match")}
+      else
+        case Accounts.admin_update_user_password(member, %{
+               "password" => new_password,
+               "password_confirmation" => confirm_password
+             }) do
+          {:ok, _updated_member} ->
+            socket =
+              socket
+              |> put_flash(:info, "Password changed successfully")
 
-          {:noreply, socket}
+            {:noreply, socket}
 
-        {:error, %Ecto.Changeset{} = changeset} ->
-          error_message =
-            changeset.errors
-            |> Enum.map(fn {field, {msg, _}} -> "#{field}: #{msg}" end)
-            |> Enum.join(", ")
+          {:error, %Ecto.Changeset{} = changeset} ->
+            error_message =
+              changeset.errors
+              |> Enum.map(fn {field, {msg, _}} -> "#{field}: #{msg}" end)
+              |> Enum.join(", ")
 
-          {:noreply, put_flash(socket, :error, "Failed to change password: #{error_message}")}
+            {:noreply, put_flash(socket, :error, "Failed to change password: #{error_message}")}
+        end
       end
+    else
+      {:noreply, put_flash(socket, :error, gettext("Access denied"))}
     end
   end
 
@@ -220,6 +261,8 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
 
   def handle_event("update_member", %{"user" => user_params}, socket) do
     user_params = prepare_user_params(user_params)
+
+    user_params = maybe_strip_sensitive_params(user_params, socket)
 
     # Extract role_ids from params
     normalized_role_ids = normalize_role_ids(Map.get(user_params, "role_ids", []))
@@ -268,18 +311,22 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
 
   @impl true
   def handle_event("delete_member_confirm", _params, socket) do
-    member = socket.assigns.member
+    if socket.assigns.is_super_admin do
+      member = socket.assigns.member
 
-    case Repo.delete(member) do
-      {:ok, _} ->
-        socket =
-          socket
-          |> put_flash(:info, "Member deleted successfully")
+      case Repo.delete(member) do
+        {:ok, _} ->
+          socket =
+            socket
+            |> put_flash(:info, "Member deleted successfully")
 
-        {:noreply, push_navigate(socket, to: ~p"/manage/members/management")}
+          {:noreply, push_navigate(socket, to: ~p"/manage/members/management")}
 
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Failed to delete member")}
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, "Failed to delete member")}
+      end
+    else
+      {:noreply, put_flash(socket, :error, gettext("Access denied"))}
     end
   end
 
@@ -295,67 +342,75 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
 
   @impl true
   def handle_event("confirm_suspend", %{"suspend" => params}, socket) do
-    reason = params["suspension_reason"]
-    ends_at_str = params["suspension_ends_at"]
+    if can?(socket.assigns.current_scope.user, "users.update") do
+      reason = params["suspension_reason"]
+      ends_at_str = params["suspension_ends_at"]
 
-    ends_at =
-      if ends_at_str && ends_at_str != "" do
-        # datetime-local format is YYYY-MM-DDTHH:MM, need to add :00 for seconds
-        datetime_str = ends_at_str <> ":00"
+      ends_at =
+        if ends_at_str && ends_at_str != "" do
+          # datetime-local format is YYYY-MM-DDTHH:MM, need to add :00 for seconds
+          datetime_str = ends_at_str <> ":00"
 
-        case DateTime.from_iso8601(datetime_str) do
-          {:ok, datetime, _} -> datetime
-          _ -> nil
+          case DateTime.from_iso8601(datetime_str) do
+            {:ok, datetime, _} -> datetime
+            _ -> nil
+          end
+        else
+          nil
         end
-      else
-        nil
+
+      attrs = %{
+        suspension_reason: reason,
+        suspended_by_id: socket.assigns.current_scope.user.id,
+        suspension_ends_at: ends_at
+      }
+
+      case Accounts.suspend_user(socket.assigns.member, attrs) do
+        {:ok, member} ->
+          member = Voile.Repo.preload(member, [:user_type, :node, :suspended_by], force: true)
+
+          {:noreply,
+           socket
+           |> assign(:member, member)
+           |> assign(:suspend_modal_visible, false)
+           |> put_flash(:info, "Member account has been suspended")}
+
+        {:error, %Ecto.Changeset{} = changeset} ->
+          require Logger
+          Logger.error("Failed to suspend member: #{inspect(changeset.errors)}")
+
+          error_message =
+            changeset.errors
+            |> Enum.map(fn {field, {msg, _}} -> "#{field}: #{msg}" end)
+            |> Enum.join(", ")
+
+          {:noreply,
+           socket
+           |> assign(:suspend_form, to_form(changeset))
+           |> put_flash(:error, "Failed to suspend member account: #{error_message}")}
       end
-
-    attrs = %{
-      suspension_reason: reason,
-      suspended_by_id: socket.assigns.current_scope.user.id,
-      suspension_ends_at: ends_at
-    }
-
-    case Accounts.suspend_user(socket.assigns.member, attrs) do
-      {:ok, member} ->
-        member = Voile.Repo.preload(member, [:user_type, :node, :suspended_by], force: true)
-
-        {:noreply,
-         socket
-         |> assign(:member, member)
-         |> assign(:suspend_modal_visible, false)
-         |> put_flash(:info, "Member account has been suspended")}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        require Logger
-        Logger.error("Failed to suspend member: #{inspect(changeset.errors)}")
-
-        error_message =
-          changeset.errors
-          |> Enum.map(fn {field, {msg, _}} -> "#{field}: #{msg}" end)
-          |> Enum.join(", ")
-
-        {:noreply,
-         socket
-         |> assign(:suspend_form, to_form(changeset))
-         |> put_flash(:error, "Failed to suspend member account: #{error_message}")}
+    else
+      {:noreply, put_flash(socket, :error, gettext("Access denied"))}
     end
   end
 
   @impl true
   def handle_event("unsuspend_member", _params, socket) do
-    case Accounts.unsuspend_user(socket.assigns.member) do
-      {:ok, member} ->
-        member = Voile.Repo.preload(member, [:user_type, :node, :suspended_by], force: true)
+    if can?(socket.assigns.current_scope.user, "users.update") do
+      case Accounts.unsuspend_user(socket.assigns.member) do
+        {:ok, member} ->
+          member = Voile.Repo.preload(member, [:user_type, :node, :suspended_by], force: true)
 
-        {:noreply,
-         socket
-         |> assign(:member, member)
-         |> put_flash(:info, "Member account suspension has been lifted")}
+          {:noreply,
+           socket
+           |> assign(:member, member)
+           |> put_flash(:info, "Member account suspension has been lifted")}
 
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "Failed to unsuspend member account")}
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, "Failed to unsuspend member account")}
+      end
+    else
+      {:noreply, put_flash(socket, :error, gettext("Access denied"))}
     end
   end
 
@@ -850,6 +905,19 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
     delete_tabs = if is_super_admin, do: ["delete"], else: []
 
     base_tabs ++ edit_tabs ++ admin_update_tabs ++ librarian_extend_tabs ++ delete_tabs
+  end
+
+  # Servers-side enforcement of the Edit Member tab field restrictions
+  # (previously UI-only): without the `users.update` permission, sensitive
+  # member fields are removed from the submitted params.
+  defp maybe_strip_sensitive_params(user_params, socket) do
+    current_user = socket.assigns.current_scope.user
+
+    if socket.assigns.is_super_admin or can?(current_user, "users.update") do
+      user_params
+    else
+      Map.drop(user_params, @member_sensitive_params)
+    end
   end
 
   defp prepare_user_params(params) do

@@ -93,4 +93,63 @@ defmodule VoileWeb.Dashboard.Members.Management.ImportExportTest do
     assert user.expiry_date == ~D[2027-01-01]
     assert user.birth_date == ~D[1990-02-15]
   end
+
+  test "CSV suspension columns are applied (previously silently ignored)", %{
+    current_user: current_user,
+    node: node
+  } do
+    row = %{
+      "manually_suspended" => "true",
+      "suspension_reason" => "Imported as suspended per registrar request"
+    }
+
+    socket = %{
+      assigns: %{
+        is_super_admin: false,
+        import_node_id: node.id,
+        current_scope: %{user: current_user}
+      }
+    }
+
+    {:ok, user} =
+      Accounts.register_user(%{
+        "email" => "suspended_import@example.com",
+        "username" => "suspended_import",
+        "password" => "changeme1234",
+        "node_id" => node.id
+      })
+
+    {:ok, updated} =
+      ImportExport.apply_suspension_from_row(user, row, current_user.id)
+
+    assert updated.manually_suspended == true
+    assert updated.suspension_reason == "Imported as suspended per registrar request"
+    assert updated.suspended_by_id == current_user.id
+  end
+
+  test "a CSV suspension without a sufficient reason fails the row visibly", %{
+    current_user: current_user,
+    node: node
+  } do
+    row = %{"manually_suspended" => "true", "suspension_reason" => "short"}
+
+    socket = %{
+      assigns: %{
+        is_super_admin: false,
+        import_node_id: node.id,
+        current_scope: %{user: current_user}
+      }
+    }
+
+    {:ok, user} =
+      Accounts.register_user(%{
+        "email" => "short_reason@example.com",
+        "username" => "short_reason",
+        "password" => "changeme1234",
+        "node_id" => node.id
+      })
+
+    assert {:error, _reason} =
+             ImportExport.apply_suspension_from_row(user, row, current_user.id)
+  end
 end

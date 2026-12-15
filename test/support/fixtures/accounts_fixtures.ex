@@ -31,10 +31,22 @@ defmodule Voile.AccountsFixtures do
     {:ok, user} =
       attrs
       |> valid_user_attributes()
-      |> Map.put_new("node_id", node.id)
+      |> put_node_id_unless_given(node)
       |> Voile.Schema.Accounts.register_user()
 
     user
+  end
+
+  # Callers may pass node_id with either atom or string keys; adding the
+  # fallback under a DIFFERENT key style than the caller used would leave both
+  # keys in the map, and `register_user/1`'s string-key normalization could
+  # then keep the fallback (the persisted node) instead of the caller's node.
+  defp put_node_id_unless_given(merged, node) do
+    if Map.has_key?(merged, "node_id") or Map.has_key?(merged, :node_id) do
+      merged
+    else
+      Map.put(merged, "node_id", node.id)
+    end
   end
 
   defp ensure_node do

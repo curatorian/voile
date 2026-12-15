@@ -7,9 +7,11 @@ defmodule VoileWeb.API.V1.Users.UserApiJSON do
   @doc """
   Render a list of users (without associations).
   """
-  def index(%{users: users, pagination: pagination}) do
+  def index(%{users: users, pagination: pagination} = assigns) do
+    full_pii = Map.get(assigns, :full_pii, false)
+
     %{
-      data: for(user <- users, do: user_data(user)),
+      data: for(user <- users, do: user_data(user, full_pii)),
       pagination: %{
         page_number: pagination.page_number,
         page_size: pagination.page_size,
@@ -19,30 +21,22 @@ defmodule VoileWeb.API.V1.Users.UserApiJSON do
     }
   end
 
-  def show(%{user: user}) do
-    %{data: user_data_with_associations(user)}
+  def show(%{user: user} = assigns) do
+    full_pii = Map.get(assigns, :full_pii, false)
+    %{data: user_data_with_associations(user, full_pii)}
   end
 
   # Basic user data without associations
-  defp user_data(%User{} = user) do
-    %{
+  defp user_data(%User{} = user, full_pii) do
+    base = %{
       id: user.id,
       username: user.username,
       identifier: user.identifier,
-      email: user.email,
       fullname: user.fullname,
       user_image: user.user_image,
       groups: user.groups,
       last_login: user.last_login,
-      last_login_ip: user.last_login_ip,
       manually_suspended: user.manually_suspended,
-      suspension_reason: user.suspension_reason,
-      suspended_at: user.suspended_at,
-      suspension_ends_at: user.suspension_ends_at,
-      address: user.address,
-      phone_number: user.phone_number,
-      birth_date: user.birth_date,
-      birth_place: user.birth_place,
       gender: user.gender,
       registration_date: user.registration_date,
       expiry_date: user.expiry_date,
@@ -54,15 +48,34 @@ defmodule VoileWeb.API.V1.Users.UserApiJSON do
       inserted_at: user.inserted_at,
       updated_at: user.updated_at
     }
+
+    if full_pii do
+      Map.merge(base, %{
+        email: user.email,
+        address: user.address,
+        phone_number: user.phone_number,
+        birth_date: user.birth_date,
+        birth_place: user.birth_place,
+        last_login_ip: user.last_login_ip,
+        suspension_reason: user.suspension_reason,
+        suspended_at: user.suspended_at,
+        suspension_ends_at: user.suspension_ends_at
+      })
+    else
+      base
+    end
   end
 
   # User data with associations
-  defp user_data_with_associations(%User{} = user) do
-    user_data(user)
+  defp user_data_with_associations(%User{} = user, full_pii) do
+    user_data(user, full_pii)
     |> Map.put(:transactions, render_transactions(user.transactions))
     |> Map.put(:reservations, render_reservations(user.reservations))
     |> Map.put(:fines, render_fines(user.fines))
-    |> Map.put(:circulation_history, render_circulation_history(user.circulation_history))
+    |> Map.put(
+      :circulation_history,
+      render_circulation_history(user.circulation_history, full_pii)
+    )
   end
 
   # Association renderers
@@ -160,23 +173,27 @@ defmodule VoileWeb.API.V1.Users.UserApiJSON do
     end)
   end
 
-  defp render_circulation_history(nil), do: []
-  defp render_circulation_history(%Ecto.Association.NotLoaded{}), do: []
+  defp render_circulation_history(nil, _full_pii), do: []
+  defp render_circulation_history(%Ecto.Association.NotLoaded{}, _full_pii), do: []
 
-  defp render_circulation_history(history) when is_list(history) do
+  defp render_circulation_history(history, full_pii) when is_list(history) do
     Enum.map(history, fn %CirculationHistory{} = entry ->
-      %{
+      base = %{
         id: entry.id,
         event_type: entry.event_type,
         event_date: entry.event_date,
         description: entry.description,
         old_value: entry.old_value,
         new_value: entry.new_value,
-        ip_address: entry.ip_address,
-        user_agent: entry.user_agent,
         inserted_at: entry.inserted_at,
         updated_at: entry.updated_at
       }
+
+      if full_pii do
+        Map.merge(base, %{ip_address: entry.ip_address, user_agent: entry.user_agent})
+      else
+        base
+      end
     end)
   end
 end

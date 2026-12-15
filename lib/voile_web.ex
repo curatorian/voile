@@ -17,9 +17,13 @@ defmodule VoileWeb do
   those modules here.
   """
 
+  # NOTE: "uploads" is deliberately NOT a static path — /uploads/* is served by
+  # VoileWeb.Uploads.ServingController (routed below) so attachment access
+  # control (public/limited/restricted, embargo windows) is enforced on every
+  # fetch instead of being bypassed by Plug.Static.
   def static_paths,
     do:
-      ~w(assets images uploads fonts images sfx xsl css favicon.ico robots.txt oai-demo.html oai-viewer.html sample_collection_import.csv)
+      ~w(assets images fonts images sfx xsl css favicon.ico robots.txt oai-demo.html oai-viewer.html sample_collection_import.csv)
 
   def router do
     quote do

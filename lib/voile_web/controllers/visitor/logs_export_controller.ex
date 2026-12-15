@@ -92,7 +92,7 @@ defmodule VoileWeb.Dashboard.Visitor.LogsExportController do
         ]
       end)
 
-    (headers ++ rows)
+    ([headers] ++ Enum.map(rows, &Voile.Utils.CsvFormulaGuard.defuse_row/1))
     |> VoileWeb.VisitorLogsCSV.dump_to_iodata()
     |> IO.iodata_to_binary()
   end

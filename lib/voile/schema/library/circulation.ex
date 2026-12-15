@@ -598,7 +598,11 @@ defmodule Voile.Schema.Library.Circulation do
 
     Map.keys(attrs)
     |> Enum.any?(fn key ->
-      key in payment_fields or (is_binary(key) and String.to_atom(key) in payment_fields)
+      # Webhook JSON keys are external data — compare in string form instead of
+      # converting each key to an atom (the atom table can never be GC'd).
+      key in payment_fields or
+        (is_binary(key) and
+           key in Enum.map(payment_fields, &Atom.to_string/1))
     end)
   end
 

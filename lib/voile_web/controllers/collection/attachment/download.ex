@@ -29,7 +29,7 @@ defmodule VoileWeb.Collection.AttachmentController.Download do
         |> put_resp_content_type(MIME.from_path(attachment.file_name))
         |> put_resp_header(
           "content-disposition",
-          ~s[attachment; filename="#{attachment.original_name}"]
+          ~s[attachment; filename="#{sanitize_filename(attachment.original_name)}"]
         )
         |> send_file(200, url)
       else
@@ -170,7 +170,7 @@ defmodule VoileWeb.Collection.AttachmentController.Download do
       |> put_resp_content_type(content_type)
       |> put_resp_header(
         "content-disposition",
-        ~s[attachment; filename="#{attachment.original_name}"]
+        ~s[attachment; filename="#{sanitize_filename(attachment.original_name)}"]
       )
 
     %{acc | conn: Plug.Conn.send_chunked(resp, status)}
@@ -183,11 +183,27 @@ defmodule VoileWeb.Collection.AttachmentController.Download do
     end
   end
 
+  # A quote, backslash or control character in a stored filename would break
+  # or inject into the Content-Disposition header (SEC-27) — strip them.
+  defp sanitize_filename(name) when is_binary(name) do
+    name
+    |> String.replace(["\"", "\\", "\r", "\n", "\t"], "")
+    |> String.slice(0, 200)
+  end
+
+  defp sanitize_filename(_name), do: "download"
+
   # ── SSRF protection ──────────────────────────────────────────────────────────
   #
   # Only allow http(s) URLs whose host does not resolve to a private, loopback,
   # or link-local address.  This prevents the server from being tricked into
   # fetching internal resources (e.g. cloud metadata at 169.254.169.254).
+  #
+  # Hostnames are resolved BEFORE the fetch and every resolved address is
+  # checked — this closes the DNS-rebinding window between validation and
+  # fetch for the common single-resolution case, and blocks hostnames whose
+  # DNS record points at internal infrastructure. (IPv4-mapped IPv6 literals
+  # such as ::ffff:10.0.0.1 are normalized and checked as IPv4.)
 
   defp safe_remote_url?(url) do
     case URI.parse(url) do
@@ -208,10 +224,19 @@ defmodule VoileWeb.Collection.AttachmentController.Download do
         internal_ip?(ip)
 
       {:error, _} ->
-        # Not a literal IP — block obvious internal hostnames.
-        String.equivalent?(host, "localhost") or
-          String.ends_with?(host, ".local") or
-          String.ends_with?(host, ".internal")
+        # Not a literal IP — resolve the hostname and check every address, so a
+        # DNS name pointing at internal infrastructure (or a rebinding record)
+        # is blocked before the fetch is built.
+        case :inet.gethostbyname(charlist) do
+          {:ok, hostent} ->
+            # :hostent record — element 6 is haddrlist
+            Enum.any?(elem(hostent, 5), &internal_ip?/1)
+
+          {:error, _} ->
+            # Unresolvable at validation time — reject conservatively; the
+            # fetch itself would fail anyway.
+            true
+        end
     end
   end
 
@@ -225,9 +250,15 @@ defmodule VoileWeb.Collection.AttachmentController.Download do
   # Carrier-grade NAT 100.64.0.0/10
   defp internal_ip?({100, b, _, _}) when b in 64..127, do: true
 
-  # IPv6 loopback & link-local
+  # IPv6 loopback, link-local (fe80::/10) and unique-local (fc00::/7)
   defp internal_ip?({0, 0, 0, 0, 0, 0, 0, 1}), do: true
   defp internal_ip?({0xFE80, _, _, _, _, _, _, _}), do: true
+  defp internal_ip?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: true
+
+  # IPv4-mapped IPv6 (::ffff:a.b.c.d) — check the embedded IPv4 address
+  defp internal_ip?({0, 0, 0, 0, 0, 0xFFFF, w, x}) do
+    internal_ip?({div(w, 256), rem(w, 256), div(x, 256), rem(x, 256)})
+  end
 
   defp internal_ip?(_), do: false
 end

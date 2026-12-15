@@ -88,11 +88,69 @@ defmodule Voile.Schema.Catalog.Attachment do
     |> validate_inclusion(:access_level, @access_levels)
     |> validate_number(:file_size, greater_than: 0)
     |> validate_number(:sort_order, greater_than_or_equal_to: 0)
+    |> validate_attachment_max_size()
+    |> validate_attachment_extension()
     |> validate_embargo_dates()
     |> validate_no_circular_reference()
     |> unique_constraint([:attachable_id, :attachable_type, :file_name],
       name: :attachments_unique_file_per_entity
     )
+  end
+
+  # Server-side enforcement of the configured upload cap (SEC-12): the config
+  # value existed but was never checked, so size was only limited by the
+  # client-side LiveView constraint.
+  defp validate_attachment_max_size(changeset) do
+    max_size = Application.get_env(:voile, :attachment_max_file_size)
+
+    case {max_size, get_change(changeset, :file_size) || get_field(changeset, :file_size)} do
+      {nil, _} ->
+        changeset
+
+      {max_size, size} when is_integer(size) and size > max_size ->
+        add_error(
+          changeset,
+          :file_size,
+          "exceeds the maximum allowed file size (%{max} bytes)",
+          max: max_size
+        )
+
+      _ ->
+        changeset
+    end
+  end
+
+  # Server-side MIME allow-list (SEC-12): the allowed type is derived from the
+  # file extension — the client-supplied content_type is spoofable, so the
+  # extension is authoritative. Files whose extension does not map to a
+  # configured type are rejected. The existing stored data (image/jpeg, pdf,
+  # png, webp) all map to configured types.
+  defp validate_attachment_extension(changeset) do
+    allowed = Application.get_env(:voile, :attachment_allowed_file_types)
+
+    with allowed when is_list(allowed) <- allowed,
+         file_name when is_binary(file_name) <-
+           get_change(changeset, :file_name) || get_field(changeset, :file_name),
+         ext = Path.extname(file_name),
+         true <- ext != "" do
+      derived = MIME.type(String.trim_leading(ext, "."))
+
+      if derived in allowed do
+        changeset
+      else
+        add_error(
+          changeset,
+          :file_name,
+          "has a file type (.%{ext}) that is not allowed",
+          ext: String.trim_leading(ext, ".")
+        )
+      end
+    else
+      # No extension, no config, or the field is absent — leave to existing
+      # required-field validation.
+      _ ->
+        changeset
+    end
   end
 
   # Helper function to determine required fields based on attachable_type

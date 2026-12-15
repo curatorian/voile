@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.56] - 2026-12-15
+
+### Security
+
+A full security audit (source review + `mix hex.audit`) was remediated end to end — every finding is fixed and covered by regression tests. Highlights:
+
+- **API token scopes are now enforced** — the plug derives the required scope from the request (`read`/`write`/`delete` by REST method, `admin` for token management, dedicated `users:read`/`users:write` for member PII). Previously a read-only token could create, update, delete, and even mint new tokens. API tokens are also accepted via `Authorization: Bearer` header only (query-param tokens leaked into access logs), and member PII (contact/birth/IP/suspension detail) is redacted unless the token holds the admin scope.
+- **Mass-assignment self-elevation closed** — the public registration form and member self-service profile save can no longer set member type (the staff/administrator slugs gate the dashboard), node, confirmation status, expiry, or login metadata; onboarding derives member type server-side from the NPM/NIP; and the member management page enforces its librarian field restrictions, password-change, delete, and suspend guards server-side (previously UI-only). The member import CSV now applies suspension columns via `suspend_user/2` with the importing user as recorded actor (they were silently ignored before).
+- **`/uploads` no longer bypasses the attachment ACL** — local uploads are served by an ACL-aware controller (public/limited/restricted levels, embargo windows, super-admin override); untracked assets (app logo, node images, avatars) are served as before. The e-book reader checks the same ACL before handing over any file URL. SVG files are served as downloads, never inline.
+- **Upload hardening** — the configured max file size and MIME allow-list are enforced server-side (they existed in config but were never checked), and image/PDF uploads are verified against their magic bytes so a renamed payload is rejected.
+- **Brute-force throttling** — login (10/min/IP), magic-link token (20/min), registration, forgot-password, resend-confirmation and magic-link request (5/min each). Public search (60/min) and the OAI-PMH endpoint (120/min, plain 429) are throttled as well.
+- **API rate limiter now throttles authenticated requests per user** — previously every client behind the reverse proxy shared one IP bucket while per-user limits never applied.
+- **Client IP capture hardened** — X-Forwarded-For is walked right-to-left skipping trusted hops (the leftmost entry is client-spoofable), IPv6 loopback/ULA/link-local proxies are recognized, and the trusted-proxy list is configurable (`config :voile, trusted_proxy_ranges`).
+- **SSRF filter gaps closed** — IPv6 unique-local, IPv4-mapped IPv6 literals and DNS-resolved hostnames are checked before remote attachment fetches.
+- **Draft/private catalog data no longer readable by UUID** — frontend collection/item detail pages require the parent collection to be published (and public for collections).
+- **Members Management gated server-side** on the `members.lookup` permission (librarians have it by default) instead of the bare staff-slug.
+- **Dependency advisories cleared to zero** — Bandit 1.16, Phoenix 1.8.18, Phoenix LiveView 1.2.16, Plug/`plug_crypto`/Mint/HPAX/decimal/nimble_csv/ssl_verify_fun/Ecto 3.15/`db_connection`/postgrex 0.23, Swoosh 1.31 (which lifts the idna cap → idna 8.0.0), and Assent 0.4.0 (constraint raised; its Finch HTTP adapter was dropped upstream, so SSO now uses the Req adapter).
+- **Hardening sweep** — dead always-true token verifier removed; OAuth access tokens no longer stored in the session cookie; admin-controlled branding values (app name, contact email, colors) sanitized; CSV exports neutralized against spreadsheet formula injection; deploy scripts fail fast when `VOILE_POSTGRES_PASSWORD` is unset instead of defaulting to a known password; the Gmail OAuth setup callback is dev-only; PAuS error flashes no longer leak internal detail; downloaded filenames are sanitized in `Content-Disposition`.
+
+### Fixed
+
+- Registration page crashed with a 500 on deployments that had no `app_logo_url` setting (nil-setting read in the logo `<img>`).
+- `suspend_user/2` no longer rejects string-keyed attrs with a mixed-key Ecto cast error.
+- Registration form defaults no longer lose the caller's node when `node_id` was passed with either key style (test fixture).
+
+---
+
 ## [0.1.55] - 2026-11-23
 
 ### Added

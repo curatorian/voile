@@ -4,6 +4,12 @@ defmodule VoileWeb.UserSessionController do
   alias Voile.Schema.Accounts
   alias VoileWeb.UserAuth
 
+  # Brute-force throttling on the login POST (SEC-09). The "registered" and
+  # "password_updated" one-time POSTs share the same bucket, which is harmless
+  # at this limit — 10 attempts per minute per IP.
+  plug VoileWeb.Plugs.AuthThrottle,
+       [action: "login", limit: 10, scale_ms: 60_000] when action in [:create]
+
   def create(conn, %{"_action" => "registered"} = params) do
     create(conn, params, "Account created successfully!")
   end

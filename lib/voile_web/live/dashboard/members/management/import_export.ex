@@ -377,7 +377,9 @@ defmodule VoileWeb.Dashboard.Members.Management.ImportExport do
 
     case Accounts.register_user(attrs) do
       {:ok, user} ->
-        case maybe_apply_suspension(user, row) do
+        suspended_by_id = socket.assigns.current_scope.user.id
+
+        case apply_suspension_from_row(user, row, suspended_by_id) do
           {:ok, _} -> {:ok, user}
           {:error, reason} -> {:error, reason}
         end
@@ -419,14 +421,22 @@ defmodule VoileWeb.Dashboard.Members.Management.ImportExport do
     }
   end
 
-  defp maybe_apply_suspension(user, row) do
-    attrs = %{
-      "manually_suspended" => parse_boolean(row["manually_suspended"]),
-      "suspension_reason" => row["suspension_reason"]
-    }
+  # The CSV "manually_suspended"/"suspension_reason" columns used to be fed to
+  # admin_update_user, whose changeset does not cast suspension fields — they
+  # were silently ignored. Suspension now goes through suspend_user/2 with the
+  # importing user as the recorded actor.
+  @doc false
+  def apply_suspension_from_row(user, row, suspended_by_id) do
+    manually_suspended = parse_boolean(row["manually_suspended"])
+    reason = row["suspension_reason"] || ""
 
-    if attrs["manually_suspended"] || attrs["suspension_reason"] != "" do
-      case Accounts.admin_update_user(user, attrs) do
+    if manually_suspended or reason != "" do
+      attrs = %{
+        "suspension_reason" => reason,
+        "suspended_by_id" => suspended_by_id
+      }
+
+      case Accounts.suspend_user(user, attrs) do
         {:ok, updated} -> {:ok, updated}
         {:error, changeset} -> {:error, format_changeset_errors(changeset)}
       end

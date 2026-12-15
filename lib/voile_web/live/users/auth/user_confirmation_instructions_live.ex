@@ -33,10 +33,30 @@ defmodule VoileWeb.UserConfirmationInstructionsLive do
   end
 
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, form: to_form(%{}, as: "user"))}
+    {:ok, assign_client_ip(socket) |> assign(form: to_form(%{}, as: "user"))}
   end
 
   def handle_event("send_instructions", %{"user" => %{"email" => email}}, socket) do
+    case VoileWeb.Plugs.AuthThrottle.check(
+           "resend_confirmation",
+           socket.assigns[:client_ip],
+           5,
+           60_000
+         ) do
+      :ok ->
+        send_instructions(socket, email)
+
+      {:deny, _retry_after_ms} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Too many attempts. Please wait a minute and try again.")
+         )}
+    end
+  end
+
+  defp send_instructions(socket, email) do
     if user = Accounts.get_user_by_email(email) do
       Accounts.deliver_user_confirmation_instructions(
         user,
@@ -53,5 +73,15 @@ defmodule VoileWeb.UserConfirmationInstructionsLive do
      socket
      |> put_flash(:info, info)
      |> redirect(to: ~p"/")}
+  end
+
+  defp assign_client_ip(socket) do
+    ip =
+      case get_connect_info(socket, :peer_data) do
+        %{address: address} -> address
+        _ -> nil
+      end
+
+    assign(socket, :client_ip, ip)
   end
 end

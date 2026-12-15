@@ -1017,7 +1017,11 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.ImportExport do
     rows = Repo.all(query)
 
     header_row = @csv_headers
-    data_rows = Enum.map(rows, &collection_to_csv_row/1)
+
+    data_rows =
+      rows
+      |> Enum.map(&collection_to_csv_row/1)
+      |> Enum.map(&Voile.Utils.CsvFormulaGuard.defuse_row/1)
 
     ([header_row] ++ data_rows)
     |> NimbleCSV.RFC4180.dump_to_iodata()

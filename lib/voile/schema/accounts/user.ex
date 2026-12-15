@@ -184,6 +184,44 @@ defmodule Voile.Schema.Accounts.User do
     |> validate_username(opts)
   end
 
+  @doc """
+  A user changeset for self-service profile updates (member editing their own profile).
+
+  This changeset only casts fields the account owner may legitimately change.
+  Privileged fields — `user_type_id`, `node_id`, `confirmed_at`, `email`,
+  `password`, `last_login*`, `registration_date`, `expiry_date`, and suspension
+  fields — are deliberately excluded so raw client form params can never
+  self-elevate privileges or skip confirmation. Member type and node are assigned
+  server-side (member-type/role UIs, OAuth provisioning, importers, or the
+  NPM/NIP identifier resolution), and email changes go through the confirmed
+  email-update flow.
+  """
+  def self_profile_changeset(user, attrs, _opts \\ []) do
+    user
+    |> cast(attrs, [
+      :username,
+      :identifier,
+      :fullname,
+      :user_image,
+      :groups,
+      :twitter,
+      :facebook,
+      :linkedin,
+      :instagram,
+      :website,
+      # Profile fields
+      :address,
+      :phone_number,
+      :birth_date,
+      :birth_place,
+      :gender,
+      :organization,
+      :department,
+      :position
+    ])
+    |> load_social_media_into_virtual
+  end
+
   def update_profile_changeset(user, attrs, opts \\ []) do
     user
     |> cast(attrs, [
@@ -268,6 +306,10 @@ defmodule Voile.Schema.Accounts.User do
 
   @doc """
   A user changeset for onboarding that requires essential profile fields.
+
+  Member type is intentionally NOT cast: it is derived server-side from the
+  provided identifier (NPM/NIP) after the update, so a crafted form payload
+  cannot assign an administrative member type.
   """
   def onboarding_changeset(user, attrs) do
     user
@@ -276,7 +318,6 @@ defmodule Voile.Schema.Accounts.User do
       :identifier,
       :email,
       :fullname,
-      :user_type_id,
       # Profile fields
       :address,
       :phone_number,

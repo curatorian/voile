@@ -181,7 +181,10 @@ config :logger,
 config :phoenix, :json_library, Jason
 
 # Assent Configuration
-config :assent, http_adapter: {Assent.HTTPAdapter.Finch, supervisor: Voile.Finch}
+# Assent 0.4 dropped its Finch adapter; the Req adapter is used instead (Req is
+# already the project's HTTP client). Redirects are not followed by default, so
+# OAuth credentials are never forwarded to a redirect target.
+config :assent, http_adapter: Assent.HTTPAdapter.Req
 
 # Configure Phoenix Swagger
 config :voile, :phoenix_swagger,

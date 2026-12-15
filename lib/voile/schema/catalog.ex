@@ -2505,23 +2505,30 @@ defmodule Voile.Schema.Catalog do
 
   Supports both legacy format (%{upload: upload, description: description})
   and new format (%{file_url: file_url, filename: filename, content_type: content_type, description: description})
+
+  Uploads claiming to be images (or PDFs) are additionally checked against
+  their magic bytes: the LiveView-supplied content type is client-controlled,
+  so a malicious file renamed to a displayable type is rejected before it is
+  stored.
   """
   def create_attachment(entity, %{upload: upload, description: description} = params) do
     # Legacy format - upload the file first, then create record
-    case Client.Storage.upload(upload, folder: "attachments") do
-      {:ok, file_url} ->
-        file_size = Map.get(params, :file_size) || get_file_size_from_upload(upload)
+    with :ok <- verify_upload_magic_bytes(upload) do
+      case Client.Storage.upload(upload, folder: "attachments") do
+        {:ok, file_url} ->
+          file_size = Map.get(params, :file_size) || get_file_size_from_upload(upload)
 
-        create_attachment_record(entity, %{
-          file_url: file_url,
-          filename: upload.filename,
-          content_type: upload.content_type,
-          description: description,
-          file_size: file_size
-        })
+          create_attachment_record(entity, %{
+            file_url: file_url,
+            filename: upload.filename,
+            content_type: upload.content_type,
+            description: description,
+            file_size: file_size
+          })
 
-      {:error, reason} ->
-        {:error, reason}
+        {:error, reason} ->
+          {:error, reason}
+      end
     end
   end
 
@@ -2544,6 +2551,73 @@ defmodule Voile.Schema.Catalog do
       description: description,
       file_size: file_size
     })
+  end
+
+  defp verify_upload_magic_bytes(%{path: path, content_type: content_type})
+       when is_binary(content_type) and content_type != "" do
+    if String.starts_with?(content_type, "image/") or content_type == "application/pdf" do
+      header =
+        File.open(path, [:read, :binary], fn file ->
+          IO.binread(file, 16)
+        end)
+
+      case header do
+        {:ok, bytes} when is_binary(bytes) ->
+          if content_matches_magic?(bytes, content_type) do
+            :ok
+          else
+            {:error, mime_error_changeset(content_type)}
+          end
+
+        _ ->
+          # Unreadable temp file — let the storage layer surface the failure.
+          :ok
+      end
+    else
+      :ok
+    end
+  end
+
+  defp verify_upload_magic_bytes(_upload), do: :ok
+
+  defp content_matches_magic?(bytes, content_type) do
+    cond do
+      content_type == "image/png" ->
+        match?(<<0x89, "PNG", _::binary>>, bytes)
+
+      content_type == "image/jpeg" ->
+        match?(<<0xFF, 0xD8, 0xFF, _::binary>>, bytes)
+
+      content_type == "image/gif" ->
+        match?(<<"GIF8", _::binary>>, bytes)
+
+      content_type == "image/webp" ->
+        match?(<<"RIFF", _::binary-size(4), "WEBP", _::binary>>, bytes)
+
+      content_type == "image/bmp" ->
+        match?(<<"BM", _::binary>>, bytes)
+
+      content_type == "image/svg+xml" ->
+        # SVG is text: require it to actually look like XML/SVG.
+        String.contains?(bytes, "<svg") or String.contains?(bytes, "<?xml")
+
+      content_type == "application/pdf" ->
+        match?(<<0x25, 0x50, 0x44, 0x46, _::binary>>, bytes)
+
+      # Other image subtypes have no cheap signature — allow them.
+      true ->
+        true
+    end
+  end
+
+  defp mime_error_changeset(content_type) do
+    %Attachment{}
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.add_error(
+      :mime_type,
+      "file content does not match the declared type (%{type})",
+      type: content_type
+    )
   end
 
   @doc """

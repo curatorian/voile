@@ -67,7 +67,7 @@ defmodule VoileWeb.UserForgotPasswordLive do
       redirect_path = determine_redirect_path(user)
       {:ok, push_navigate(socket, to: redirect_path)}
     else
-      {:ok, assign(socket, form: to_form(%{}, as: "user"))}
+      {:ok, assign_client_ip(socket) |> assign(form: to_form(%{}, as: "user"))}
     end
   end
 
@@ -79,6 +79,26 @@ defmodule VoileWeb.UserForgotPasswordLive do
   end
 
   def handle_event("send_email", %{"user" => %{"email" => email}}, socket) do
+    case VoileWeb.Plugs.AuthThrottle.check(
+           "forgot_password",
+           socket.assigns[:client_ip],
+           5,
+           60_000
+         ) do
+      :ok ->
+        send_email(socket, email)
+
+      {:deny, _retry_after_ms} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Too many attempts. Please wait a minute and try again.")
+         )}
+    end
+  end
+
+  defp send_email(socket, email) do
     if user = Accounts.get_user_by_email(email) do
       Accounts.deliver_user_reset_password_instructions(
         user,
@@ -95,5 +115,15 @@ defmodule VoileWeb.UserForgotPasswordLive do
      socket
      |> put_flash(:info, info)
      |> redirect(to: ~p"/")}
+  end
+
+  defp assign_client_ip(socket) do
+    ip =
+      case get_connect_info(socket, :peer_data) do
+        %{address: address} -> address
+        _ -> nil
+      end
+
+    assign(socket, :client_ip, ip)
   end
 end

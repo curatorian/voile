@@ -66,18 +66,42 @@ defmodule VoileWeb.SearchHTML do
   def truncate_text(nil, _length), do: ""
 
   @doc """
-  Highlights search terms in text
+  Highlights search terms in text.
+
+  The result is intended to be rendered with `Phoenix.HTML.raw/1`, so both the
+  surrounding text and the matched capture are HTML-escaped before the `<mark>`
+  wrapper is added — catalog data (titles, creators, item codes) is
+  user/staff/import-controllable and must never reach the page unescaped.
   """
   def highlight_search_term(text, search_term) when is_binary(text) and is_binary(search_term) do
     if String.trim(search_term) == "" do
-      text
+      escape_plain(text)
     else
       pattern = ~r/(#{Regex.escape(search_term)})/i
-      String.replace(text, pattern, "<mark class=\"bg-yellow-200\">\\1</mark>")
+
+      # Regex.split with include_captures interleaves [text, capture, text,
+      # capture, ...] — odd indices are the capture group (the matched term).
+      parts = Regex.split(pattern, text, include_captures: true)
+
+      parts
+      |> Enum.with_index()
+      |> Enum.map_join(fn {part, index} ->
+        if rem(index, 2) == 1 do
+          "<mark class=\"bg-yellow-200\">" <> escape_plain(part) <> "</mark>"
+        else
+          escape_plain(part)
+        end
+      end)
     end
   end
 
-  def highlight_search_term(text, _search_term), do: text || ""
+  def highlight_search_term(text, _search_term), do: escape_plain(text || "")
+
+  defp escape_plain(value) do
+    value
+    |> Phoenix.HTML.Engine.html_escape()
+    |> IO.iodata_to_binary()
+  end
 
   @doc """
   Returns dynamic page title based on GLAM type

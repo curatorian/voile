@@ -713,7 +713,7 @@ defmodule Voile.Schema.Accounts do
 
   def update_profile_user(%User{} = user, attrs) do
     user
-    |> User.update_profile_changeset(attrs)
+    |> User.self_profile_changeset(attrs)
     |> Repo.update()
     |> case do
       {:ok, user} ->
@@ -825,6 +825,41 @@ defmodule Voile.Schema.Accounts do
       error ->
         error
     end
+  end
+
+  @doc """
+  Registers a user from untrusted public form params (the registration page).
+
+  Raw registration form params are fully client-controlled: a crafted LiveView
+  event payload can contain any field the changeset would cast. This entry point
+  strips privileged keys before delegating to `register_user/1`, so a new
+  account can never self-assign a member type (e.g. the staff/administrator
+  types that gate the `/manage` dashboard), node, confirmation status, login
+  metadata, expiry, or suspension state. Member type and node are applied
+  server-side by `register_user/1` (Guest type + default node), and
+  `confirmed_at` stays unset until the confirmation email is acted upon.
+
+  Trusted server-side callers (OAuth provisioning, CSV member import) keep
+  calling `register_user/1` directly.
+  """
+  @client_unsafe_registration_keys [
+    "user_type_id",
+    "node_id",
+    "confirmed_at",
+    "last_login",
+    "last_login_ip",
+    "expiry_date",
+    "manually_suspended",
+    "suspension_reason",
+    "suspended_by_id",
+    "suspended_at",
+    "suspension_ends_at"
+  ]
+
+  def register_user_from_form(attrs) do
+    attrs
+    |> Map.drop(@client_unsafe_registration_keys)
+    |> register_user()
   end
 
   @doc """
@@ -1549,14 +1584,39 @@ defmodule Voile.Schema.Accounts do
       {:error, %Ecto.Changeset{}}
   """
   def suspend_user(%User{} = user, attrs) do
+    # Normalize string keys onto the known suspension atoms so callers can pass
+    # either key style without producing a mixed-key map (Ecto rejects mixed).
+    known = [
+      :manually_suspended,
+      :suspension_reason,
+      :suspended_at,
+      :suspended_by_id,
+      :suspension_ends_at
+    ]
+
+    base = %{
+      manually_suspended: true,
+      suspended_at: DateTime.utc_now() |> DateTime.truncate(:second)
+    }
+
+    changeset_attrs =
+      Enum.reduce(attrs, base, fn
+        {k, v}, acc when is_binary(k) ->
+          try do
+            atom = String.to_existing_atom(k)
+
+            if atom in known, do: Map.put(acc, atom, v), else: acc
+          rescue
+            ArgumentError -> acc
+          end
+
+        {k, v}, acc ->
+          if k in known, do: Map.put(acc, k, v), else: acc
+      end)
+
     changeset =
       user
-      |> User.suspension_changeset(
-        Map.merge(attrs, %{
-          manually_suspended: true,
-          suspended_at: DateTime.utc_now()
-        })
-      )
+      |> User.suspension_changeset(changeset_attrs)
       |> validate_required([:suspension_reason, :suspended_by_id])
       |> validate_length(:suspension_reason, min: 10, max: 1000)
 

@@ -102,23 +102,36 @@ defmodule VoileWeb.UserAuthPaus do
                   )
                   |> redirect(to: ~p"/login")
                 else
+                  # Only the profile map is kept in the session (it powers
+                  # fetch_paus_user/2); the OAuth access token is NOT stored —
+                  # the session cookie is signed, not encrypted, so anything in
+                  # it is readable by the user (and by any XSS) (SEC-18).
                   conn
                   |> delete_session(:paus_oauth_state)
-                  |> put_session(:paus_user_token, token)
                   |> put_session(:paus_user, paus_user)
                   |> put_flash(:info, "Welcome, #{paus_user["name"] || paus_user["email"]}!")
                   |> VoileWeb.UserAuth.log_in_user(user_record)
                 end
 
               {:error, reason} ->
+                Logger.error("PAuS user profile fetch failed: #{inspect(reason)}")
+
                 conn
-                |> put_flash(:error, "Failed to fetch user profile: #{inspect(reason)}")
+                |> put_flash(
+                  :error,
+                  "Sign in with PAuS ID failed. Please try again or contact support."
+                )
                 |> redirect(to: ~p"/login")
             end
 
           {:error, reason} ->
+            Logger.error("PAuS token exchange failed: #{inspect(reason)}")
+
             conn
-            |> put_flash(:error, "Token exchange failed: #{inspect(reason)}")
+            |> put_flash(
+              :error,
+              "Sign in with PAuS ID failed. Please try again or contact support."
+            )
             |> redirect(to: ~p"/login")
         end
 

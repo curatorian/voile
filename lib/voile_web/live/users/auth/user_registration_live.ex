@@ -13,7 +13,7 @@ defmodule VoileWeb.UserRegistrationLive do
           <div class="flex items-center justify-center">
             <div class="max-w-sm text-center glass-card animate-fade-in p-8 rounded-xl shadow-lg border border-gray-100">
               <img
-                src={System.get_setting_by_name("app_logo_url").setting_value || "/images/v.png"}
+                src={System.get_setting_value("app_logo_url", "/images/v.png")}
                 class="mx-auto h-36 w-36 object-contain animate-fade-in"
                 alt="Voile logo"
               />
@@ -136,6 +136,7 @@ defmodule VoileWeb.UserRegistrationLive do
 
       socket =
         socket
+        |> assign_client_ip()
         |> assign(trigger_submit: false, check_errors: false)
         |> assign(app_name: Voile.Schema.System.get_setting_value("app_name", "Voile"))
         |> assign(
@@ -156,6 +157,34 @@ defmodule VoileWeb.UserRegistrationLive do
   end
 
   def handle_event("save", %{"user" => user_params}, socket) do
+    case VoileWeb.Plugs.AuthThrottle.check("register", socket.assigns[:client_ip], 5, 60_000) do
+      :ok ->
+        save_registration(socket, user_params)
+
+      {:deny, _retry_after_ms} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Too many attempts. Please wait a minute and try again.")
+         )}
+    end
+  end
+
+  def handle_event("validate", %{"user" => user_params}, socket) do
+    changeset = Accounts.change_user_registration(%User{}, user_params)
+    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  def handle_event("google_auth", _params, socket) do
+    {:noreply, redirect(socket, to: "/auth/google")}
+  end
+
+  def handle_event("paus_auth", _params, socket) do
+    {:noreply, redirect(socket, to: "/auth/paus")}
+  end
+
+  defp save_registration(socket, user_params) do
     # add username to the user_params
     username = String.split(user_params["email"], "@") |> hd
 
@@ -170,7 +199,9 @@ defmodule VoileWeb.UserRegistrationLive do
       |> Map.put("username", username)
       |> Map.put("registration_date", registration_date_value)
 
-    case Accounts.register_user(user_params) do
+    # Untrusted public form params — privileged keys are stripped server-side
+    # (member type, node, confirmation status, etc.) before insert.
+    case Accounts.register_user_from_form(user_params) do
       {:ok, user} ->
         {:ok, _} =
           Accounts.deliver_user_confirmation_instructions(
@@ -208,19 +239,6 @@ defmodule VoileWeb.UserRegistrationLive do
     end
   end
 
-  def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset = Accounts.change_user_registration(%User{}, user_params)
-    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
-  end
-
-  def handle_event("google_auth", _params, socket) do
-    {:noreply, redirect(socket, to: "/auth/google")}
-  end
-
-  def handle_event("paus_auth", _params, socket) do
-    {:noreply, redirect(socket, to: "/auth/paus")}
-  end
-
   defp assign_form(socket, %Ecto.Changeset{} = changeset) do
     form = to_form(changeset, as: "user")
 
@@ -229,5 +247,15 @@ defmodule VoileWeb.UserRegistrationLive do
     else
       assign(socket, form: form)
     end
+  end
+
+  defp assign_client_ip(socket) do
+    ip =
+      case get_connect_info(socket, :peer_data) do
+        %{address: address} -> address
+        _ -> nil
+      end
+
+    assign(socket, :client_ip, ip)
   end
 end

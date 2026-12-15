@@ -93,7 +93,8 @@ deploy() {
     set +a
 
     DB_USER="${VOILE_POSTGRES_USER:-voile}"
-    DB_PASSWORD="${VOILE_POSTGRES_PASSWORD:-voile}"
+    : "${VOILE_POSTGRES_PASSWORD:?VOILE_POSTGRES_PASSWORD must be set (in $ENV_FILE)}"
+    DB_PASSWORD="$VOILE_POSTGRES_PASSWORD"
     DB_NAME="${VOILE_POSTGRES_DB:-voile_prod}"
 
     # Create data directories

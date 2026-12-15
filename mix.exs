@@ -1,7 +1,7 @@
 defmodule Voile.MixProject do
   use Mix.Project
 
-  @version "0.1.55"
+  @version "0.1.56"
   @source_url "https://github.com/curatorian/voile"
 
   def project do
@@ -76,7 +76,7 @@ defmodule Voile.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
-      {:assent, "~> 0.3.1"},
+      {:assent, "~> 0.4.0"},
       {:aws, "~> 1.0.10"},
       {:bandit, "~> 1.10"},
       {:barlix, "~> 0.6.0"},

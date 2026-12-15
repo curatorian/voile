@@ -86,8 +86,11 @@ defmodule Voile.Task.Catalog.Items do
     try do
       item = Catalog.get_item!(id)
 
-      # Check if the item's collection is accessible to public (members)
-      if item.collection.access_level not in ["public", "restricted"] do
+      # Check if the item's collection is accessible to public (members):
+      # only items of published collections are viewable on the frontend
+      # detail page — draft/pending/archived ones stay staff-only.
+      if item.collection.status != "published" or
+           item.collection.access_level not in ["public", "restricted"] do
         {:error, :access_denied}
       else
         related_items = load_related_items(item)

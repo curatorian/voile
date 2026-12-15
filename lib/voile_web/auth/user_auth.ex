@@ -27,16 +27,26 @@ defmodule VoileWeb.UserAuth do
   # the reissuing of tokens completely.
   @session_reissue_age_in_days 7
 
-  # Trusted proxy IP ranges (configure per environment)
-  # For now, trust common reverse proxy patterns
+  # Trusted proxy IP ranges (configure per environment via
+  # `config :voile, trusted_proxy_ranges: [...]`). Defaults cover common
+  # reverse-proxy patterns: Docker default bridge, RFC 1918 private networks,
+  # IPv4 loopback, plus IPv6 loopback, unique-local (fc00::/7) and
+  # link-local (fe80::/10) ranges.
   @trusted_proxies [
     # Docker default bridge
-    {172, 17, 0, 0, 16},
+    {{172, 17, 0, 0}, 16},
     # Private networks
-    {10, 0, 0, 0, 8},
-    {192, 168, 0, 0, 16},
-    # Localhost
-    {127, 0, 0, 1, 32}
+    {{10, 0, 0, 0}, 8},
+    {{192, 168, 0, 0}, 16},
+    {{172, 16, 0, 0}, 12},
+    # IPv4 loopback
+    {{127, 0, 0, 1}, 32},
+    # IPv6 loopback
+    {{0, 0, 0, 0, 0, 0, 0, 1}, 128},
+    # IPv6 unique-local fc00::/7
+    {{0xFC00, 0, 0, 0, 0, 0, 0, 0}, 7},
+    # IPv6 link-local fe80::/10
+    {{0xFE80, 0, 0, 0, 0, 0, 0, 0}, 10}
   ]
 
   @doc """
@@ -373,6 +383,16 @@ defmodule VoileWeb.UserAuth do
 
         {:halt, socket}
       end
+    else
+      # Anonymous visitor — a missing else-branch here used to return nil from
+      # on_mount, which is not a valid result and crashed the page instead of
+      # redirecting cleanly (SEC-23).
+      socket =
+        socket
+        |> Phoenix.LiveView.put_flash(:error, "You must log in to access this page.")
+        |> Phoenix.LiveView.redirect(to: ~p"/login")
+
+      {:halt, socket}
     end
   end
 
@@ -657,65 +677,71 @@ defmodule VoileWeb.UserAuth do
   defp maybe_store_return_to(conn), do: conn
 
   # Private helper to extract client IP address
-  # Handles both IPv4 and IPv6, checks X-Forwarded-For when behind trusted proxy
+  # Handles both IPv4 and IPv6, checks X-Forwarded-For when behind trusted proxy.
+  #
+  # The X-Forwarded-For chain is walked RIGHT-TO-LEFT, skipping trusted proxy
+  # hops: the leftmost entry is client-controlled and spoofable, so only the
+  # first non-trusted hop from the right is the real client.
   defp get_client_ip(conn) do
-    # Check if request is from a trusted proxy
     if is_trusted_proxy?(conn.remote_ip) do
-      # Try to get real client IP from headers
       case get_forwarded_ip(conn) do
         nil -> format_ip(conn.remote_ip)
         ip -> ip
       end
     else
-      # Direct connection, use remote_ip
       format_ip(conn.remote_ip)
     end
     # Truncate to 45 chars (standard IPv6 max)
     |> String.slice(0, 45)
   end
 
-  defp is_trusted_proxy?(remote_ip) do
-    Enum.any?(@trusted_proxies, fn {a, b, c, d, mask} ->
-      ip_in_range?(remote_ip, {a, b, c, d}, mask)
+  # Trusted proxy ranges: defaults cover the common reverse-proxy deployments
+  # (Docker bridge, RFC 1918 private networks, loopback, IPv6 loopback/ULA/
+  # link-local). Override per environment with:
+  #   config :voile, trusted_proxy_ranges: [{10, 0, 0, 0, 8}, {0, 0, 0, 0, 0, 0, 0, 1, 128}]
+  defp trusted_proxies do
+    Application.get_env(:voile, :trusted_proxy_ranges, @trusted_proxies)
+  end
+
+  defp is_trusted_proxy?(remote_ip) when is_tuple(remote_ip) do
+    Enum.any?(trusted_proxies(), fn {prefix, mask} ->
+      ip_in_range?(remote_ip, prefix, mask)
     end)
   end
 
-  defp ip_in_range?({a, b, c, d}, {pa, pb, pc, pd}, mask) do
-    # IPv4 check
-    ip_int = a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d
-    prefix_int = pa <<< 24 ||| pb <<< 16 ||| pc <<< 8 ||| pd
-    mask_int = bnot(0) <<< (32 - mask)
-    (ip_int &&& mask_int) == (prefix_int &&& mask_int)
+  defp is_trusted_proxy?(_), do: false
+
+  defp ip_in_range?(ip, prefix, mask) when tuple_size(ip) == tuple_size(prefix) do
+    bits = if tuple_size(ip) == 4, do: 32, else: 128
+    mask_int = bnot(0) <<< (bits - mask)
+    (tuple_to_int(ip) &&& mask_int) == (tuple_to_int(prefix) &&& mask_int)
   end
 
-  defp ip_in_range?(_ip, _prefix, _mask), do: false
+  defp ip_in_range?(_, _, _), do: false
+
+  defp tuple_to_int({a, b, c, d}), do: a <<< 24 ||| b <<< 16 ||| c <<< 8 ||| d
+
+  defp tuple_to_int(t) when tuple_size(t) == 8 do
+    Enum.reduce(0..7, 0, fn i, acc -> acc <<< 16 ||| elem(t, i) end)
+  end
 
   defp get_forwarded_ip(conn) do
-    # Check X-Forwarded-For header
     case get_req_header(conn, "x-forwarded-for") do
       [forwarded | _] ->
-        # Get first (client) IP from comma-separated list
         forwarded
         |> String.split(",", trim: true)
-        |> List.first()
-        |> String.trim()
-        |> parse_ip_string()
+        |> Enum.map(&String.trim/1)
+        |> Enum.map(&parse_ip_string/1)
+        |> pick_client_from_chain()
 
       [] ->
-        # Try Forwarded header (RFC 7239)
+        # Forwarded header (RFC 7239) — all for= entries, same walk
         case get_req_header(conn, "forwarded") do
           [forwarded | _] ->
-            # Extract IP from "for=" parameter
-            case Regex.run(~r/for=([^;,]+)/, forwarded) do
-              [_, ip_str] ->
-                ip_str
-                |> String.trim_leading("\"")
-                |> String.trim_trailing("\"")
-                |> parse_ip_string()
-
-              _ ->
-                nil
-            end
+            forwarded
+            |> scan_forwarded_for_values()
+            |> Enum.map(&parse_ip_string/1)
+            |> pick_client_from_chain()
 
           [] ->
             nil
@@ -723,10 +749,25 @@ defmodule VoileWeb.UserAuth do
     end
   end
 
+  defp pick_client_from_chain(parsed_ips) do
+    parsed_ips
+    |> Enum.reject(&is_nil/1)
+    |> Enum.reverse()
+    |> Enum.find(fn ip -> not is_trusted_proxy?(ip) end)
+    |> case do
+      nil -> nil
+      ip -> format_ip(ip)
+    end
+  end
+
+  defp scan_forwarded_for_values(header) do
+    Regex.scan(~r/for=("[^"]+"|[^;,]+)/i, header)
+    |> Enum.map(fn [_, value] -> String.trim(value, "\"") end)
+  end
+
   defp parse_ip_string(ip_str) when is_binary(ip_str) do
-    # Try parsing as IPv4 or IPv6
     case :inet.parse_address(String.to_charlist(ip_str)) do
-      {:ok, ip_tuple} -> format_ip(ip_tuple)
+      {:ok, ip_tuple} -> ip_tuple
       {:error, _} -> nil
     end
   end
@@ -734,7 +775,6 @@ defmodule VoileWeb.UserAuth do
   defp parse_ip_string(_), do: nil
 
   defp format_ip(ip_tuple) when is_tuple(ip_tuple) do
-    # Use :inet.ntoa which handles both IPv4 and IPv6
     case :inet.ntoa(ip_tuple) do
       {:error, _} -> nil
       charlist -> List.to_string(charlist)

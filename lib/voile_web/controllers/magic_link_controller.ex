@@ -4,6 +4,10 @@ defmodule VoileWeb.MagicLinkController do
   alias Voile.Schema.Accounts
   alias VoileWeb.UserAuth
 
+  # Throttle magic-link token guesses (SEC-09). Tokens are hashed and random,
+  # so guessing is impractical — this is defense in depth.
+  plug VoileWeb.Plugs.AuthThrottle, action: "magic_link", limit: 20, scale_ms: 60_000
+
   def login(conn, %{"token" => token}) do
     case Accounts.login_user_by_magic_link(token) do
       {:ok, {user, _expired_tokens}} ->

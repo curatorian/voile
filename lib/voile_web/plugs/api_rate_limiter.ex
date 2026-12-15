@@ -18,36 +18,50 @@ defmodule VoileWeb.Plugs.APIRateLimiter do
     %{
       limit: Keyword.get(opts, :limit, 100),
       scale_ms: Keyword.get(opts, :scale_ms, 60_000),
-      authenticated_limit: Keyword.get(opts, :authenticated_limit, 1000)
+      authenticated_limit: Keyword.get(opts, :authenticated_limit, 1000),
+      only: Keyword.get(opts, :only, :both)
     }
   end
 
   def call(conn, opts) do
-    identifier = get_identifier(conn)
-    limit = get_limit(conn, opts)
-    scale_ms = opts.scale_ms
+    if applies_to_phase?(conn, opts.only) do
+      identifier = get_identifier(conn)
+      limit = get_limit(conn, opts)
+      scale_ms = opts.scale_ms
 
-    # Hammer 7.x uses hit/3 (key, scale_ms, limit)
-    case Voile.RateLimiter.hit(identifier, scale_ms, limit) do
-      {:allow, count} ->
-        conn
-        |> put_rate_limit_headers(limit, limit - count, scale_ms)
+      # Hammer 7.x uses hit/3 (key, scale_ms, limit)
+      case Voile.RateLimiter.hit(identifier, scale_ms, limit) do
+        {:allow, count} ->
+          conn
+          |> put_rate_limit_headers(limit, limit - count, scale_ms)
 
-      {:deny, retry_after_ms} ->
-        Logger.warning("Rate limit exceeded for #{identifier}")
+        {:deny, retry_after_ms} ->
+          Logger.warning("Rate limit exceeded for #{identifier}")
 
-        conn
-        |> put_rate_limit_headers(limit, 0, scale_ms)
-        |> put_resp_header("retry-after", to_string(div(retry_after_ms, 1000)))
-        |> put_status(:too_many_requests)
-        |> put_view(json: VoileWeb.API.ErrorJSON)
-        |> render(:"429", %{
-          error: "Rate limit exceeded. Please try again later.",
-          retry_after_ms: retry_after_ms
-        })
-        |> halt()
+          conn
+          |> put_rate_limit_headers(limit, 0, scale_ms)
+          |> put_resp_header("retry-after", to_string(div(retry_after_ms, 1000)))
+          |> put_status(:too_many_requests)
+          |> put_view(json: VoileWeb.API.ErrorJSON)
+          |> render(:"429", %{
+            error: "Rate limit exceeded. Please try again later.",
+            retry_after_ms: retry_after_ms
+          })
+          |> halt()
+      end
+    else
+      # Other phase plug (placed before/after authorization) handles this conn.
+      conn
     end
   end
+
+  # The pipeline runs this plug twice: before authorization (anonymous
+  # requests — throttles token brute-force attempts by IP) and after
+  # authorization (authenticated requests — throttled per user, so clients
+  # behind a shared proxy IP don't collectively exhaust one IP bucket).
+  defp applies_to_phase?(_conn, :both), do: true
+  defp applies_to_phase?(conn, :anonymous), do: is_nil(conn.assigns[:current_user])
+  defp applies_to_phase?(conn, :authenticated), do: not is_nil(conn.assigns[:current_user])
 
   defp get_identifier(conn) do
     case conn.assigns[:current_user] do

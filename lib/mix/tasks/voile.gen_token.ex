@@ -22,9 +22,6 @@ defmodule Mix.Tasks.Voile.GenToken do
       IO.puts(
         "curl http://localhost:4000/api/v1/collections -H 'Authorization: Bearer #{plain_token}'"
       )
-
-      IO.puts("\nOr in your browser:")
-      IO.puts("http://localhost:4000/api/v1/collections?token=#{plain_token}")
     else
       IO.puts("❌ User not found: #{email}")
     end

@@ -7,6 +7,10 @@ defmodule VoileWeb.Dashboard.StockOpnameLive.Scan do
   alias VoileWeb.Auth.StockOpnameAuthorization
   alias VoileWeb.Utils.FormatIndonesiaTime
 
+  # Fields the librarian can update via the scan form; anything else from the
+  # client-controlled `_target` param is ignored.
+  @updatable_fields ~w(collection_title creator_id status condition availability item_location_id location notes)
+
   def render(assigns) do
     ~H"""
     <%!-- Load html5-qrcode library from CDN --%>
@@ -1188,7 +1192,9 @@ defmodule VoileWeb.Dashboard.StockOpnameLive.Scan do
         _ -> nil
       end
 
-    if field && Map.has_key?(params, field) do
+    # Whitelist before atom conversion — `_target` is client-controlled and
+    # String.to_atom/1 on arbitrary input grows the atom table forever.
+    if field && field in @updatable_fields && Map.has_key?(params, field) do
       value = params[field]
       updated_values = Map.put(socket.assigns.updated_values, String.to_atom(field), value)
 

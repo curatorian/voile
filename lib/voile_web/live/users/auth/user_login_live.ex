@@ -219,6 +219,7 @@ defmodule VoileWeb.UserLoginLive do
 
       {:ok,
        socket
+       |> assign_client_ip()
        |> assign(form: form)
        |> assign(magic_link_form: magic_link_form)
        |> assign(app_name: app_name)
@@ -235,6 +236,34 @@ defmodule VoileWeb.UserLoginLive do
   end
 
   def handle_event("send_magic_link", %{"magic_link" => %{"email" => email}}, socket) do
+    case VoileWeb.Plugs.AuthThrottle.check(
+           "send_magic_link",
+           socket.assigns[:client_ip],
+           5,
+           60_000
+         ) do
+      :ok ->
+        send_magic_link(socket, email)
+
+      {:deny, _retry_after_ms} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Too many attempts. Please wait a minute and try again.")
+         )}
+    end
+  end
+
+  def handle_event("google_auth", _params, socket) do
+    {:noreply, redirect(socket, to: "/auth/google")}
+  end
+
+  def handle_event("paus_auth", _params, socket) do
+    {:noreply, redirect(socket, to: "/auth/paus")}
+  end
+
+  defp send_magic_link(socket, email) do
     if email && String.trim(email) != "" do
       case Accounts.get_user_by_email(email) do
         %Accounts.User{} = user ->
@@ -266,11 +295,13 @@ defmodule VoileWeb.UserLoginLive do
     end
   end
 
-  def handle_event("google_auth", _params, socket) do
-    {:noreply, redirect(socket, to: "/auth/google")}
-  end
+  defp assign_client_ip(socket) do
+    ip =
+      case get_connect_info(socket, :peer_data) do
+        %{address: address} -> address
+        _ -> nil
+      end
 
-  def handle_event("paus_auth", _params, socket) do
-    {:noreply, redirect(socket, to: "/auth/paus")}
+    assign(socket, :client_ip, ip)
   end
 end

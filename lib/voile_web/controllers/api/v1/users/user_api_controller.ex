@@ -67,7 +67,7 @@ defmodule VoileWeb.API.V1.Users.UserApiController do
 
     conn
     |> put_status(:ok)
-    |> render(:index, users: users, pagination: pagination)
+    |> render(:index, users: users, pagination: pagination, full_pii: full_pii?(conn))
   end
 
   swagger_path :show do
@@ -96,7 +96,21 @@ defmodule VoileWeb.API.V1.Users.UserApiController do
       %User{} = user ->
         conn
         |> put_status(:ok)
-        |> render(:show, user: user)
+        |> render(:show, user: user, full_pii: full_pii?(conn))
+    end
+  end
+
+  # Member PII (contact details, birth data, IP addresses, suspension detail)
+  # is only rendered for tokens holding the admin scope. `users:read` tokens
+  # get a redacted profile — enough for membership/circulation integrations
+  # without exporting bulk personal data.
+  defp full_pii?(conn) do
+    case conn.assigns[:api_token] do
+      %Voile.Schema.System.UserApiToken{} = token ->
+        Voile.Schema.System.UserApiToken.has_scope?(token, "admin")
+
+      _ ->
+        false
     end
   end
 

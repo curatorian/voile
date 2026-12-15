@@ -65,7 +65,7 @@ defmodule VoileWeb.UserAuthGoogle do
     case Application.get_env(:assent, :google, [])
          |> Keyword.put(:session_params, session_params)
          |> Google.callback(params) do
-      {:ok, %{user: user, token: token}} ->
+      {:ok, %{user: user}} ->
         # Clear the one-time session params so they can't be replayed.
         conn = delete_session(conn, :session_params)
 
@@ -86,7 +86,7 @@ defmodule VoileWeb.UserAuthGoogle do
             |> Phoenix.Controller.redirect(to: "/login")
 
           user_record ->
-            do_google_login(conn, user_record, user, token, is_institutional)
+            do_google_login(conn, user_record, user, is_institutional)
         end
 
       {:error, error} ->
@@ -102,7 +102,7 @@ defmodule VoileWeb.UserAuthGoogle do
     end
   end
 
-  defp do_google_login(conn, user_record, google_user, token, is_institutional) do
+  defp do_google_login(conn, user_record, google_user, is_institutional) do
     # If institutional email and new user, assign verified member type
     user_record = maybe_assign_verified_member(user_record, is_institutional)
 
@@ -120,9 +120,10 @@ defmodule VoileWeb.UserAuthGoogle do
       )
       |> Phoenix.Controller.redirect(to: "/login")
     else
+      # Only the profile map is kept in the session; the OAuth access token is
+      # NOT stored — the session cookie is signed, not encrypted (SEC-18).
       conn
       |> put_session(:google_user, google_user)
-      |> put_session(:google_user_token, token)
       |> VoileWeb.UserAuth.log_in_user(user_record)
       |> maybe_redirect_to_onboarding(needs_onboarding)
     end

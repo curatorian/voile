@@ -5,26 +5,67 @@ defmodule VoileWeb.Plugs.APIAuthorization do
   def init(opts), do: opts
 
   def call(conn, opts) do
-    required_scope = Keyword.get(opts, :scope)
+    required_scope =
+      case Keyword.fetch(opts, :scope) do
+        {:ok, scope} -> scope
+        :error -> infer_required_scope(conn)
+      end
 
-    token = get_token_from_header(conn) || get_token_from_params(conn)
-
-    if token do
-      verify_token(conn, token, required_scope)
-    else
-      unauthorized(conn)
+    # Bearer header only: tokens in query parameters leak into access logs
+    # (structured JSON logging ships to Google Cloud Logging/OpenObserve),
+    # browser history, and Referer headers (SEC-08).
+    case get_token_from_header(conn) do
+      nil -> unauthorized(conn)
+      token -> verify_token(conn, token, required_scope)
     end
   end
+
+  @doc """
+  Derives the scope a request must hold from its method and path.
+
+  The `/api/v1` surface follows REST semantics: GET requires `read`,
+  POST/PUT/PATCH require `write`, DELETE requires `delete`. Two areas are
+  special-cased because they exceed plain resource access:
+
+    * `/api/v1/tokens` — managing API tokens (including minting more
+      privileged ones) requires the `admin` scope;
+    * `/api/v1/users` — member PII requires the dedicated `users:read` /
+      `users:write` scopes, not the generic `read`.
+
+  A token holding the `admin` scope always passes (see
+  `UserApiToken.has_scope?/2`). This inference is centralized in the plug so a
+  newly added resource cannot silently skip scope enforcement by forgetting to
+  pass an option; route-specific needs can still override it with
+  `plug APIAuthorization, scope: "..."`.
+  """
+  def infer_required_scope(conn) do
+    case conn.path_info do
+      ["api", "v1" | rest] -> infer_api_v1_scope(rest, conn.method)
+      _ -> nil
+    end
+  end
+
+  defp infer_api_v1_scope(["tokens" | _rest], _method), do: "admin"
+  defp infer_api_v1_scope(["users" | _rest], method), do: users_scope(method)
+
+  defp infer_api_v1_scope(_rest, method) do
+    case method do
+      m when m in ["GET", "HEAD"] -> "read"
+      m when m in ["POST", "PUT", "PATCH"] -> "write"
+      "DELETE" -> "delete"
+      _ -> nil
+    end
+  end
+
+  defp users_scope("GET"), do: "users:read"
+  defp users_scope("HEAD"), do: "users:read"
+  defp users_scope(_), do: "users:write"
 
   defp get_token_from_header(conn) do
     case get_req_header(conn, "authorization") do
       ["Bearer " <> token] -> token
       _ -> nil
     end
-  end
-
-  defp get_token_from_params(conn) do
-    conn.params["token"] || conn.query_params["token"]
   end
 
   defp verify_token(conn, token, required_scope) do

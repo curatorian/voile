@@ -31,9 +31,8 @@ ENV_FILE=".env.prod"
 APP_PORT="4000"
 DB_PORT="5432"
 
-# Database configuration (loaded from .env.prod)
+# Database configuration (loaded from .env.prod below)
 DB_USER="${VOILE_POSTGRES_USER:-voile}"
-DB_PASSWORD="${VOILE_POSTGRES_PASSWORD:-voile}"
 DB_NAME="${VOILE_POSTGRES_DB:-voile_prod}"
 
 echo -e "${GREEN}================================${NC}"
@@ -77,6 +76,12 @@ print_status "Loading environment variables from $ENV_FILE"
 set -a
 source "$ENV_FILE"
 set +a
+
+# The Postgres password must be provided — booting the database with a known
+# default password on an exposed port is how a misconfigured deploy gets
+# compromised (SEC-21).
+: "${VOILE_POSTGRES_PASSWORD:?VOILE_POSTGRES_PASSWORD must be set (in .env.prod)}"
+DB_PASSWORD="$VOILE_POSTGRES_PASSWORD"
 
 # Create data directories
 print_status "Creating data directories at $DATA_DIR"

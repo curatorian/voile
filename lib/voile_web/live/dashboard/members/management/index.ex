@@ -22,6 +22,22 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
   def mount(params, _session, socket) do
     user = socket.assigns.current_scope.user
 
+    # Gate the member PII lists beyond the dashboard staff-slug check: callers
+    # need the members.lookup permission (librarians have it by default).
+    if Authorization.can?(user, "members.lookup") do
+      member_management_body(params, socket, user)
+    else
+      {:ok,
+       socket
+       |> put_flash(
+         :error,
+         gettext("Access Denied: You don't have permission to access this page")
+       )
+       |> push_navigate(to: ~p"/manage")}
+    end
+  end
+
+  defp member_management_body(params, socket, user) do
     is_super_admin = Authorization.is_super_admin?(user)
 
     socket =
@@ -905,7 +921,11 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
     rows = Repo.all(build_members_query(socket))
 
     header_row = @member_export_headers
-    data_rows = Enum.map(rows, &member_to_csv_row/1)
+
+    data_rows =
+      rows
+      |> Enum.map(&member_to_csv_row/1)
+      |> Enum.map(&Voile.Utils.CsvFormulaGuard.defuse_row/1)
 
     ([header_row] ++ data_rows)
     |> NimbleCSV.RFC4180.dump_to_iodata()

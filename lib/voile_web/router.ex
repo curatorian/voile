@@ -21,29 +21,66 @@ defmodule VoileWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Public search pages and the OAI-PMH endpoint are unauthenticated; throttle
+  # them per IP so spam can't burn CPU on ILIKE queries (or farm the OAI
+  # endpoint). Generous limits — real harvesters/searchers won't notice.
+  pipeline :public_search_throttle do
+    plug VoileWeb.Plugs.AuthThrottle,
+      action: "public_search",
+      limit: 60,
+      scale_ms: 60_000,
+      redirect_to: "/search"
+  end
+
+  pipeline :oai_throttle do
+    plug VoileWeb.Plugs.AuthThrottle,
+      action: "oai",
+      limit: 120,
+      scale_ms: 60_000,
+      deny_response: :text
+  end
+
   pipeline :api_authenticated do
     plug :accepts, ["json"]
-    # Rate limiter runs BEFORE auth so that failed-authentication attempts
-    # (e.g. token brute-force) are also throttled, not just successful ones.
-    plug VoileWeb.Plugs.APIRateLimiter, limit: 100, scale_ms: 60_000, authenticated_limit: 1000
+    # Pre-auth throttle keyed by IP so failed-auth attempts (token brute force)
+    # are also limited. This phase only applies to unauthenticated requests;
+    # authenticated requests are throttled per user by the second limiter below
+    # (a single proxy-IP bucket would otherwise throttle all clients
+    # collectively while letting proxy-network actors bypass per-client limits).
+    plug VoileWeb.Plugs.APIRateLimiter, limit: 100, scale_ms: 60_000, only: :anonymous
     plug VoileWeb.Plugs.APIAuthorization
+
+    plug VoileWeb.Plugs.APIRateLimiter,
+      authenticated_limit: 1000,
+      scale_ms: 60_000,
+      only: :authenticated
   end
 
   scope "/", VoileWeb do
     pipe_through :browser
-    # Convert home and about pages to LiveView for better UX
+
+    # Local uploads — served through the ACL-aware controller instead of
+    # Plug.Static (removed from static_paths) so limited/restricted/embargoed
+    # attachments are not publicly downloadable by URL. Untracked assets
+    # (app logo, node images, avatars) are served without an attachment check.
+    get "/uploads/*path", Uploads.ServingController, :serve
 
     # OAI-PMH Viewer routes (human-friendly interfaces)
     get "/oai", OaiViewerController, :viewer
     get "/oai-demo", OaiViewerController, :demo
 
-    # Search routes
-    get "/search", SearchController, :index
-    post "/search", SearchController, :index
-    get "/search/advanced", SearchController, :advanced
-    post "/search/advanced", SearchController, :advanced
-    get "/search/suggestions", SearchController, :suggestions
-    get "/api/search", SearchController, :api_search
+    # Search routes — throttled per IP (public, no auth) so unauthenticated
+    # spam can't burn CPU on ILIKE queries.
+    scope "/" do
+      pipe_through :public_search_throttle
+
+      get "/search", SearchController, :index
+      post "/search", SearchController, :index
+      get "/search/advanced", SearchController, :advanced
+      post "/search/advanced", SearchController, :advanced
+      get "/search/suggestions", SearchController, :suggestions
+      get "/api/search", SearchController, :api_search
+    end
 
     live_session :public_with_scope,
       session: {__MODULE__, :put_current_path_session, []},
@@ -514,9 +551,13 @@ defmodule VoileWeb.Router do
 
     get "/", API.InfoController, :info
 
-    # OAI-PMH endpoint (public, no authentication required)
-    get "/oai", OaiPmhController, :index
-    post "/oai", OaiPmhController, :index
+    # OAI-PMH endpoint (public, no authentication required) — throttled per IP
+    scope "/oai" do
+      pipe_through :oai_throttle
+
+      get "/", OaiPmhController, :index
+      post "/", OaiPmhController, :index
+    end
 
     scope "/v1" do
       pipe_through :api_authenticated
@@ -575,10 +616,14 @@ defmodule VoileWeb.Router do
     get "/callback", PausAuthController, :callback
   end
 
-  # Gmail API OAuth callback (for email sending setup, NOT user login)
-  scope "/auth/gmail", VoileWeb do
-    pipe_through [:browser]
-    get "/callback", GmailCallbackController, :callback
+  # Gmail API OAuth callback (for email sending setup, NOT user login) —
+  # dev-only interactive helper: it performs no state validation and displays
+  # the authorization code on the page, so it must not be reachable in prod.
+  if Mix.env() == :dev do
+    scope "/auth/gmail", VoileWeb do
+      pipe_through [:browser]
+      get "/callback", GmailCallbackController, :callback
+    end
   end
 
   # Webhook endpoints (no CSRF protection needed)
@@ -636,10 +681,9 @@ defmodule VoileWeb.Router do
       securityDefinitions: %{
         Bearer: %{
           type: "apiKey",
-          name: "token",
-          description:
-            "API Token can be provided via `token` query parameter or `Authorization: Bearer <token>` header",
-          in: "query"
+          name: "Authorization",
+          description: "API Token via `Authorization: Bearer <token>` header",
+          in: "header"
         }
       },
       consumes: ["application/json"],

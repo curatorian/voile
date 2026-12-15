@@ -16,6 +16,27 @@ defmodule VoileWeb.Layouts do
 
   embed_templates "layouts/*"
 
+  # ── Admin-controlled value sanitization (SEC-19) ────────────────────────────
+
+  # Brand colors come from super-admin-managed settings and are interpolated
+  # into a raw <style> block — accept only strict hex colors, otherwise fall
+  # back to the design-token default (nil hides the override).
+  @hex_color_regex ~r/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+
+  defp sanitize_hex_color(value) when is_binary(value) do
+    if Regex.match?(@hex_color_regex, String.trim(value)), do: String.trim(value)
+  end
+
+  defp sanitize_hex_color(_value), do: nil
+
+  defp html_escape_value(value) when is_binary(value) do
+    value
+    |> Phoenix.HTML.Engine.html_escape()
+    |> IO.iodata_to_binary()
+  end
+
+  defp html_escape_value(value), do: to_string(value)
+
   @doc """
   Renders your app layout.
 
@@ -52,11 +73,14 @@ defmodule VoileWeb.Layouts do
 
     assigns = assign_nav_items(assigns)
 
-    # Load app profile settings for branding
+    # Load app profile settings for branding.
+    # Admin-controlled values are sanitized before they reach markup (SEC-19):
+    # text values are HTML-escaped, and brand colors must match a strict hex
+    # pattern or fall back to the token default.
     app_name = System.get_setting_value("app_name", "Voile")
     app_logo = System.get_setting_value("app_logo_url", nil)
-    app_main_color = System.get_setting_value("app_main_color", nil)
-    app_secondary_color = System.get_setting_value("app_secondary_color", nil)
+    app_main_color = sanitize_hex_color(System.get_setting_value("app_main_color", nil))
+    app_secondary_color = sanitize_hex_color(System.get_setting_value("app_secondary_color", nil))
     app_contact_email = System.get_setting_value("app_contact_email", "curatorian_id@gmail.com")
 
     assigns = assign(assigns, :app_name, app_name)
@@ -68,12 +92,15 @@ defmodule VoileWeb.Layouts do
     ~H"""
     <div class="bg-voile-primary text-white px-3 py-1 text-sm font-semibold">
       <p>
-        {gettext("If you need information about %{app_name}, please contact %{link}.",
-          app_name: @app_name,
-          link:
-            "<a href='mailto:#{@app_contact_email}' target='_blank' class='text-white underline'>#{@app_name}</a>"
-        )
-        |> Phoenix.HTML.raw()}
+        {Phoenix.HTML.raw(
+          gettext("If you need information about %{app_name}, please contact %{link}.",
+            # Admin-controlled text is escaped before interpolation (SEC-19) —
+            # only the anchor wrapper itself stays raw.
+            app_name: html_escape_value(@app_name),
+            link:
+              "<a href='mailto:#{html_escape_value(@app_contact_email)}' target='_blank' class='text-white underline'>#{html_escape_value(@app_name)}</a>"
+          )
+        )}
       </p>
     </div>
     <!-- Inject CSS variables for brand colors so Tailwind/daisyUI tokens can be overridden -->
