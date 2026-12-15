@@ -42,7 +42,7 @@ config :voile,
   oai_pmh_repository_id: "localhost:4000"
 ```
 
-**Admin Email**: The admin email shown in OAI-PMH responses is automatically read from the database setting `app_contact_email`. Set this in the admin interface at **Settings > App Profile** (`/manage/settings/app-profile`).
+**Admin Email**: The admin email shown in OAI-PMH responses is read from the database setting `app_contact_email`. If that setting is missing or holds a placeholder value, Identify falls back to the `OAI_ADMIN_EMAIL` application environment (config key `:voile, :oai_pmh_admin_email`).
 
 ### 3. Ensure Database Has Data
 
@@ -86,7 +86,7 @@ curl "http://localhost:4000/api/oai?verb=Identify"
 curl "http://localhost:4000/api/oai?verb=ListMetadataFormats"
 ```
 
-**Returns:** Available formats (oai_dc, oai_marc)
+**Returns:** Available formats (`oai_dc` — Dublin Core, and `marc21` — MARC21slim)
 
 ### 3. List All Collections (Sets)
 
@@ -144,6 +144,30 @@ curl "http://localhost:4000/api/oai?verb=ListRecords&metadataPrefix=oai_dc&set=c
 
 Replace `BK001` with your actual collection code.
 
+## Harvest by Granularity
+
+The repository exposes three set levels so you can pick the record granularity:
+
+| Set | What you get |
+|-----|--------------|
+| *(no set)* / `set=items` | Item-level records (default) |
+| `set=collections` | **Collection-level records** — one per bibliographic record |
+| `set=collection:CODE` | Only items of one collection |
+
+Harvest collection-level records with:
+
+```bash
+curl "http://localhost:4000/api/oai?verb=ListRecords&metadataPrefix=oai_dc&set=collections"
+```
+
+Collection records use identifiers of the form `oai:<repository-id>:collection:<COLLECTION_CODE>`. They are **resolvable in GetRecord** too:
+
+```bash
+curl "http://localhost:4000/api/oai?verb=GetRecord&identifier=oai:your-domain.com:collection:BK001&metadataPrefix=oai_dc"
+```
+
+ListSets advertises all three (`items`, `collections`, and one `collection:CODE` per published collection).
+
 ### Handle Pagination
 
 If results exceed page size, you'll get a resumption token:
@@ -157,6 +181,9 @@ Use it to get the next page:
 ```bash
 curl "http://localhost:4000/api/oai?verb=ListRecords&resumptionToken=eyJvZmZzZXQiOjEwMH0="
 ```
+
+!!! tip "Token-only continuation works"
+    Resumption tokens carry the original `metadataPrefix`, `from`, `until`, and `set` arguments (since v0.1.51), so you can continue a list by passing **only** `resumptionToken` — no need to repeat the other parameters. Expired (>60 minutes) or malformed tokens do **not** raise `badResumptionToken`; they silently reset to a fresh token, restarting the list from the first page.
 
 ## Testing with Tools
 
@@ -255,12 +282,20 @@ SELECT * FROM items WHERE collection_id IN (SELECT id FROM collections WHERE sta
 
 ### Resumption Token Expired
 
-**Problem:** Token invalid or expired error
+**Problem:** You get the first page again instead of the next one
 
 **Solution:**
 - Tokens expire after 60 minutes
-- Start harvesting from the beginning
-- Process records faster or increase token expiry in code
+- Expired or malformed tokens silently reset to a fresh token (the request succeeds but restarts the list)
+- Restart harvesting from the beginning, or harvest faster
+
+## Next Steps
+
+1. **Read Full Documentation:** See [implementation.md](implementation.md)
+2. **Harvest by granularity:** Use `set=items`, `set=collections`, or `set=collection:CODE`
+3. **Choose a format:** `oai_dc` (Dublin Core) or `marc21` (MARC21slim)
+4. **Monitor Usage:** Track harvesting patterns
+5. **Register Repository:** List in OAI registries
 
 ## Integration Examples
 
@@ -347,7 +382,7 @@ curl "${BASE_URL}?verb=ListRecords&metadataPrefix=oai_dc&set=collection:${COLLEC
 ## Support
 
 For issues or questions:
-- Check the full documentation: `docs/OAI_PMH_IMPLEMENTATION.md`
+- Check the full documentation: [implementation.md](implementation.md)
 - Review the OAI-PMH specification: https://www.openarchives.org/OAI/2.0/guidelines.htm
 - Test with the official validator: http://www.openarchives.org/Register/ValidateSite
 

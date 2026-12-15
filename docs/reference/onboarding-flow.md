@@ -69,6 +69,31 @@ Both **password login** and **Google OAuth** now use the SAME logic:
 
 ---
 
+## 🔄 PAuS SSO Flow (primary onboarding path since 0.1.30/0.1.31)
+
+Since v0.1.30/0.1.31, PAuS SSO is the **primary onboarding path** for institutional users (the "Sign in with PAuS ID" button is gated by the `sso_paus_enabled` system setting). It is implemented in `lib/voile_web/auth/user_auth_paus.ex`.
+
+### Full provisioning from the PAuS API (0.1.31)
+
+On first login, the PAuS callback reads the `/api/accounts` response and provisions the user with everything available: `username`, `fullname`, `identifier` (NIP/NPM), `image_url`, `birth_date`, `gender`, `group_name`, and `faculty_name`. New users are created with:
+
+- `user_type_id` resolved from `group_name` via `MemberType` slug
+- `node_id` resolved by matching `faculty_name` against node names for students, or falling back to the system default node for staff
+
+### Identifier-first email reconciliation (0.1.31)
+
+Login lookup is **identifier-first**: the system looks up the user by NPM/NIP before falling back to email. If a matching record is found whose stored email differs from the institution email returned by PAuS (e.g. an imported member still using a `@gmail.com` address), the email is silently updated to the institution email (`@mail.unpad.ac.id` / `@unpad.ac.id`) without a confirmation link. If the identifier is absent or has no match, the login falls back to email lookup; if neither matches, a new user is created with the institution email. Email-update conflicts (institution email already taken) are logged as warnings and do not block login.
+
+### Phone exemption for SSO users (0.1.31)
+
+Users authenticated via PAuS SSO (who have an `identifier` set) are **not required to provide a `phone_number`** during onboarding, since PAuS does not supply one — only `fullname` is required for SSO users.
+
+### Membership expiry at creation (0.1.46)
+
+PAuS and other OAuth users were previously created without `expiry_date`. Since 0.1.46, the OAuth user creation path fetches the member type, computes `expiry_date = registration_date + member_type.membership_period_days`, and sets it on the user — matching the onboarding-flow behavior in `Voile.Schema.Accounts` (`compute_ends_at/2` uses the same `membership_period_days` source of truth).
+
+---
+
 ## 🔄 Google OAuth Flow (Fixed)
 
 ### Before:
@@ -160,11 +185,16 @@ needs_onboarding =
    - Simplified `needs_onboarding?/1`
    - Removed unused `institutional_email?/1`
 
-2. **lib/voile_web/auth/user_auth_google.ex**
+2. **lib/voile_web/auth/user_auth_paus.ex**
+   - PAuS SSO callback: full provisioning from the PAuS `/api/accounts` response
+   - Identifier-first user lookup with silent email reconciliation
+   - OAuth user creation now sets `expiry_date` from `membership_period_days` (0.1.46)
+
+3. **lib/voile_web/auth/user_auth_google.ex**
    - Added clarifying comments
    - Consistent with password login logic
 
-3. **lib/voile_web/live/users/auth/user_onboarding_live.ex**
+4. **lib/voile_web/live/users/auth/user_onboarding_live.ex**
    - Simplified `determine_user_type/1`
    - Removed `:migrated_with_identifier` (forced email change)
    - Removed `:migrated_without_identifier` (unnecessary complexity)

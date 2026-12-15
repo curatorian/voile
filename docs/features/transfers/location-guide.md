@@ -42,7 +42,7 @@ The Transfer Location feature enables librarians and staff to request and manage
 ### Reviewing Transfer Requests
 
 1. **Who can review**: Librarians assigned to the target node with `transfer_requests.review` permission
-2. **Where to review**: Navigate to `/manage/transfers`
+2. **Where to review**: Navigate to `/manage/catalog/transfers`
 3. **Review process**:
    - View pending transfer requests filtered by your node
    - Click on a request to see full details
@@ -62,7 +62,7 @@ The Transfer Location feature enables librarians and staff to request and manage
 
 ### Managing Transfer Requests
 
-**List View** (`/manage/transfers`)
+**List View** (`/manage/catalog/transfers`)
 - View all transfer requests
 - Filter by:
   - Status (pending, approved, denied, cancelled)
@@ -70,7 +70,7 @@ The Transfer Location feature enables librarians and staff to request and manage
 - Default view shows pending requests for your node
 - See requester, item details, and dates
 
-**Detail View** (`/manage/transfers/:id`)
+**Detail View** (`/manage/catalog/transfers/:id`)
 - Full request information
 - Item details
 - Transfer from/to information
@@ -155,7 +155,7 @@ end
 
 ### As a Reviewer (Faculty of Arts Librarian)
 
-1. Navigate to Transfer Requests page (`/manage/transfers`)
+1. Navigate to Transfer Requests page (`/manage/catalog/transfers`)
 2. See pending requests for your faculty (auto-filtered)
 3. Click on a request to review details
 4. Check if the transfer makes sense for your collection

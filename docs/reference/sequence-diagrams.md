@@ -69,8 +69,6 @@ sequenceDiagram
 - The server always records the file details (name, size, who added it) so librarians can find and manage files later.
 - If an upload fails, the app will show an error and you can retry. If you see permission errors when downloading, contact an administrator to check your access.
 
-File: `/docs/sequence_for_librarians.md` — created to provide a non-technical, visual sequence describing common app workflows for librarians and other non-technical users.
-
 ---
 
 ## Circulation — Borrowing, Returning, Reserving (plain English)
@@ -155,9 +153,9 @@ These descriptions map to the Circulation dashboards and actions you use daily: 
 
 ---
 
-## Fines — librarian dashboard, patron (Atrium), and the Fine Bot
+## Fines — librarian dashboard, patron (Atrium), and automated reminders
 
-This section explains how fines are created, managed, and paid from two viewpoints: the librarian using the dashboard and the patron using the Atrium (user-facing portal). It also describes the automated Fine Bot that calculates and notifies about fines.
+This section explains how fines are created, managed, and paid from two viewpoints: the librarian using the dashboard and the patron using the Atrium (user-facing portal). It also describes the automated reminder pipeline (LoanReminderScheduler) that notifies about due dates and suspensions.
 
 ### Librarian view (Dashboard)
 
@@ -196,39 +194,43 @@ This section explains how fines are created, managed, and paid from two viewpoin
   3. Download or receive a receipt after payment.
   4. If borrowing is restricted due to fines, follow instructions on how to clear the hold (payment or staff assistance).
 
-### Fine Bot (automated background worker)
+### Automated reminders (LoanReminderScheduler)
 
-The Fine Bot runs on a schedule (for example, nightly) to keep fines up to date and to notify patrons. Its responsibilities:
+There is no separate "Fine Bot" — the actual automation is a pair of supervised GenServers plus a rate-limited email queue (all in `lib/voile/task/` and `lib/voile/notifications/`):
 
-- Actions:
-  1. Detect overdue loans and compute fines using configured rules (daily rate × days late).
-  2. Create or update fine records in the database with the calculated amount and link to the loan.
-  3. Send initial and follow-up reminder notifications to patrons via email/SMS depending on configuration.
-  4. Apply policy-driven escalations, e.g., block borrowing after thresholds or after several missed reminders.
-  5. Log actions for staff review and allow staff to reverse or adjust fines when necessary.
+- **`Voile.Task.LoanReminderScheduler`** — checks for loans due soon (default reminder days `3` and `1`, configurable via `VOILE_LOAN_REMINDER_DAYS`; run interval via `VOILE_LOAN_REMINDER_INTERVAL`, default daily) and sends reminder emails to affected members through the email queue, plus PubSub notifications for logged-in members.
+- **`Voile.Task.SuspensionExpiryScheduler`** — runs daily and automatically lifts suspensions whose end date has passed.
+- **`Voile.Notifications.EmailQueue`** — sends emails asynchronously, one at a time with a configurable delay between sends (default 2s), retries failures up to 3 times, and drops new jobs (with backpressure) once its bounded queue reaches the cap (default 10,000).
 
-### Fine Bot sequence (simple Mermaid)
+Fines themselves are calculated when an item is returned: `Voile.Schema.Library.Transaction.days_overdue/1` counts overdue days **holiday-aware** — non-working days from the node's holiday calendar are excluded — so holiday closures do not inflate fines.
+
+One more notification path: since **0.1.33**, when a reserved item becomes available, `Voile.Notifications.ReservationNotifier` sends a **pickup-ready email** in addition to the real-time PubSub push, so members who are offline still learn their hold is ready.
+
+### Automated reminder sequence (simple Mermaid)
 
 ```mermaid
 sequenceDiagram
-  participant Bot as Fine Bot
+  participant Sched as LoanReminderScheduler
   participant DB as Database
-  participant WebApp as Voile Server
-  participant Notifier as Notification System
-  participant Patron as Patron (Atrium)
+  participant Queue as EmailQueue
+  participant Mailer as Mailer
+  participant Member as Member (Atrium)
 
-  Bot->>DB: Find overdue loans
-  DB-->>Bot: Return list of overdue loans
-  Bot->>DB: Create/Update fine records (amount, loan id)
-  Bot->>Notifier: Send reminder to patron
-  Notifier-->>Patron: Deliver reminder
+  loop daily (VOILE_LOAN_REMINDER_INTERVAL)
+    Sched->>DB: Find loans due in 3 / 1 days
+    DB-->>Sched: Return loans per member
+    Sched->>Queue: Enqueue reminder email (per member)
+    Queue->>Mailer: Send with delay between emails
+    Mailer-->>Member: Deliver reminder email
+  end
 
-  Patron->>WebApp: Visit Atrium -> view fines
-  Patron->>WebApp: Submit payment
-  WebApp->>DB: Record payment; update fine status
-  WebApp-->>Notifier: Send receipt/confirmation
+  Member->>DB: (return day) item returned
+  DB->>DB: days_overdue/1 — holiday-aware count
+  alt overdue
+    Note over DB: Fine calculated (days × rate, holidays excluded)
+  end
 
-  Note over Bot,WebApp: Staff may adjust or waive fines via Dashboard; all actions are audited.
+  Note over Sched,Queue: SuspensionExpiryScheduler also runs daily to lift expired suspensions.
 ```
 
 ### Permissions, audit, and edge cases
@@ -236,8 +238,8 @@ sequenceDiagram
 - Only staff with the correct role can create manual fines, waive them, or mark them paid on behalf of patrons.
 - All fine-related actions (create, edit, waive, payment) are recorded in an audit log.
 - Edge cases:
-  - Bot should update existing fine records for the same loan rather than creating duplicates.
+  - Overdue counting and fine calculation must not double-count holidays or weekends.
   - Partial payments and retries must track the remaining balance correctly.
   - Disputes should have a clear review path and staff notes to document resolution.
 
-These additions explain how fines are surfaced and handled in both the librarian dashboard and the patron-facing Atrium, and how automation via the Fine Bot helps with routine calculations and reminders.
+These additions explain how fines are surfaced and handled in both the librarian dashboard and the patron-facing Atrium, and how the automated LoanReminderScheduler / EmailQueue pipeline helps with routine reminders.

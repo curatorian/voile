@@ -7,30 +7,36 @@ The node-based loan rules system allows each branch/node to either:
 1. Follow standard member type rules (default)
 2. Override with branch-specific lending policies
 
-## Quick Setup
+## Accessing the Page
 
-### Step 1: Run Migration
+The Loan Rules configuration page lives inside the dashboard, at:
+
+```
+/manage/settings/nodes/rules
+```
+
+- LiveView module: `VoileWeb.Dashboard.Settings.SystemNodeRulesLive`
+- Route (`lib/voile_web/router.ex`, inside the `/manage` dashboard scope):
+  `live "/nodes/rules", Dashboard.Settings.SystemNodeRulesLive, :index`
+
+!!! warning "Super-admin only (since v0.1.32)"
+
+    The page is guarded in `mount/3`: non-super-admin users are shown an
+    **"Access Denied: Only super admins can access this page"** flash and
+    redirected to `/manage/settings/nodes`. Likewise, the **Add Node** and
+    **Configure Rules** buttons on the Nodes page are hidden for
+    non-super-admins.
+
+There is no separate `/admin` scope and no route file changes needed — the
+page ships with the application.
+
+### Running pending migrations
+
+If the node loan-rule fields are not yet in your database, run:
 
 ```bash
-cd f:\dev\voile
 mix ecto.migrate
 ```
-
-### Step 2: Add Route to Router
-
-Add this route to your router file (`lib/voile_web/router.ex`):
-
-```elixir
-scope "/admin", VoileWeb.Dashboard.Admin do
-  pipe_through [:browser, :require_authenticated_user]
-
-  live "/node-rules", NodeRulesLive, :index
-end
-```
-
-### Step 3: Access Admin Interface
-
-Navigate to: `http://localhost:4000/admin/node-rules`
 
 ## Configuration Options
 

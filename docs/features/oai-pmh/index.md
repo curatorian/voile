@@ -63,7 +63,7 @@ For production, set environment variable:
 export OAI_REPOSITORY_ID="library.university.edu"
 ```
 
-**Admin Email**: The admin email shown in OAI-PMH responses is automatically read from the database setting `app_contact_email`. Set this in the admin interface at **Settings > App Profile** (`/manage/settings/app-profile`).
+**Admin Email**: The admin email shown in OAI-PMH responses is read from the database setting `app_contact_email`. Set this in the admin interface at **Settings > App Profile** (`/manage/settings/apps`). If the setting is missing **or holds a placeholder value** (e.g. `some.one@contact.com`), Identify falls back to the `OAI_ADMIN_EMAIL` application environment (config key `:voile, :oai_pmh_admin_email`) so a real contact address is always advertised.
 
 ### 2. Test the Endpoint
 
@@ -115,32 +115,36 @@ curl "http://localhost:4000/api/oai?verb=GetRecord&identifier=oai:domain.com:ite
 
 ### Collections → Sets
 
-Only **published collections** are exposed as OAI sets:
+Only **published collections** are exposed as OAI sets. ListSets advertises two **virtual top-level sets** plus one set per published collection:
 
-- Collections with `status = "published"` become harvestable sets
-- Set specification: `collection:{collection_code}`
-- Example: `collection:BK001` for a book collection
+- `items` — item-level records (this is the **default** set harvested when no `set` argument is given)
+- `collections` — collection-level records
+- `collection:{collection_code}` — e.g. `collection:BK001` for a book collection
 
 ### Items → Records
 
 Items in published collections become OAI records:
 
 - Each item gets a unique OAI identifier: `oai:your-domain.com:item:{item_id}`
-- Metadata is provided in Dublin Core format
-- Updated timestamps enable incremental harvesting
+- Collection-level records use `oai:your-domain.com:collection:{collection_code}`
+- Metadata is provided in **`oai_dc`** (Dublin Core) and **`marc21`** (MARC21slim) formats
+- Updated timestamps enable incremental harvesting; items whose `status != "active"` are emitted with `status="deleted"` headers (soft deletes)
 
 ### Metadata Format
 
-Voile data is mapped to Dublin Core elements:
+Voile data is mapped to Dublin Core elements (item records draw from the parent collection's fields):
 
 | Voile Field | Dublin Core |
 |-------------|-------------|
-| collection.title | dc:title |
+| collection.title | dc:title (exactly one, the collection title) |
 | item_code, inventory_code, barcode | dc:identifier |
-| collection.description | dc:description |
-| acquisition_date | dc:date |
+| resource_class label | dc:type |
+| First date field in collection-field insertion order | dc:date (exactly one) |
+| Language fields (language / languageType) | dc:language |
+| collection.access_level | dc:rights |
 | location | dc:coverage |
-| Static: "Physical Object" | dc:type |
+| collection_code | dc:relation (`collection:{CODE}`) |
+| collection.description | dc:description |
 
 ## Advanced Features
 
@@ -322,11 +326,12 @@ The implementation follows the official specification:
 - `config/dev.exs` - Development configuration
 - `config/runtime.exs` - Production configuration
 
-### Documentation
-- `docs/README_OAI_PMH.md` - This file
-- `docs/quickstart.md` - Quick start guide
-- `docs/implementation.md` - Full documentation
-- `docs/architecture.md` - Implementation summary
+### Documentation (this set)
+- `docs/features/oai-pmh/index.md` - This file
+- `docs/features/oai-pmh/quickstart.md` - Quick start guide
+- `docs/features/oai-pmh/implementation.md` - Full documentation
+- `docs/features/oai-pmh/metadata-mapping.md` - Metadata mapping reference
+- `docs/features/oai-pmh/architecture.md` - Implementation summary
 
 ## Support
 
@@ -348,12 +353,10 @@ The implementation follows the official specification:
 Potential improvements for future versions:
 
 1. **Additional Metadata Formats**
-   - Full MARC21 implementation
    - MODS (Metadata Object Description Schema)
    - Qualified Dublin Core with refinements
 
 2. **Advanced Features**
-   - Soft delete support for tracking removed items
    - Response compression (gzip/deflate)
    - Provenance metadata in `<about>` containers
    - Enhanced set descriptions
@@ -363,6 +366,9 @@ Potential improvements for future versions:
    - CDN integration
    - Query optimization
    - Analytics and monitoring
+
+!!! info "Already implemented"
+    **MARC21** (`marc21` format, DC→MARC21slim transformation) and **soft deletes** (`status="deleted"` headers for items whose `status != "active"`) are now part of the implementation — see [implementation.md](implementation.md).
 
 ## License
 

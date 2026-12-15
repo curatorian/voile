@@ -4,6 +4,25 @@
 **Date:** February 2026  
 **Based on:** FLAME Project AI Preparedness Guidelines for Archivists (Colavizza & Jaillant, 2026)
 
+> [!NOTE]
+> **Status as of Dec 2026** — Voile is now at v0.1.55 (63 migrations). Several February-2026 conclusions are already outdated: a token-authenticated `/api/v1` surface and Digital Collections API exist, collection review is a workflow with an audit trail, attachments have RBAC/embargo access control, and the app is fully localized in Indonesian. The gap lists below have been spot-checked against the current schema; the recommendations remain aspirational and are not yet implemented. See ["Changes since Feb 2026"](#changes-since-feb-2026).
+
+---
+
+<a id="changes-since-feb-2026"></a>
+
+## Changes since Feb 2026
+
+Progress made since this review was written (all verified in `CHANGELOG.md` and `priv/repo/migrations/`):
+
+- **Token-authenticated API v1 + Digital Collections API** — The original "No API for AI/ML tool integration" gap is outdated. `/api/v1` now exposes collections, items, fines, users, circulation lookups, circulation history, collection types, digital collections, and units behind `VoileWeb.Plugs.APIAuthorization` (token auth via `user_api_tokens`) with per-IP rate limiting. Machine-readable access is here; what remains for AI is purpose-built export formats (JSON-LD, derivatives), not the transport.
+- **Collection review workflow with audit trail** — `collections` gained `reviewed_at`, `reviewed_by_id`, `review_notes` (migration `20260129000000`); review submissions feed the existing `CollectionLogger` audit trail. This is groundwork toward curated, human-verified descriptive metadata — a pillar-2 assumption strengthened.
+- **Attachment RBAC & embargo** — attachment-level role access, user access, folders, file keys, and embargo-style access control (`20251107134500_add_rbac_to_attachments`, `20251130230158`, `20251214120000`) are in place, matching the guidelines' requirement that AI tooling cannot bypass access restrictions.
+- **Full Indonesian locale** — `id` is the default Gettext locale (`config/config.exs`); the "limited multilingual documentation" concern now applies to *collection content* (metadata in multiple languages), not the interface.
+- **Monitoring stack shifted** — PromEx/Prometheus metrics were removed (0.1.30); observability is now OpenTelemetry traces → OpenObserve plus optional OpenObserve log shipping (`config/runtime.exs`).
+
+What has *not* changed: no AI-specific metadata fields, no provenance-events / sensitivity-classification / derivative tables, no OCR pipeline, no AI evaluation metrics. The phase roadmap below stands as written.
+
 ---
 
 ## Executive Summary
@@ -122,7 +141,7 @@ Voile demonstrates several strengths that provide a foundation for AI preparedne
 5. **No sensitivity flagging system**
 6. **Limited multilingual documentation**
 7. **No AI evaluation metrics framework**
-8. **No API for AI/ML tool integration**
+8. ~~No API for AI/ML tool integration~~ *(resolved — token-authenticated `/api/v1` incl. Digital Collections API exists; see "Changes since Feb 2026")*
 
 ---
 

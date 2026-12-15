@@ -30,8 +30,8 @@ the app will:
 The S3 adapter reads these config values at runtime (set them in `config/*.exs` or
 via environment variables):
 
-- `:s3_access_key_id` - S3 access key
-- `:s3_secret_key_access` - S3 secret key
+- `:s3_access_key_id` - S3 access key (env: `VOILE_S3_ACCESS_KEY_ID`)
+- `:s3_secret_key_access` - S3 secret key (env: `VOILE_S3_SECRET_ACCESS_KEY`)
 - `:s3_bucket_name` - S3 bucket name
 - `:s3_public_url` - Public endpoint/host (e.g. `https://s3.example.com`)
 - `:s3_public_url_format` - URL format, defaults to `"{endpoint}/{bucket}/{key}"`.
@@ -41,7 +41,7 @@ Example environment variables (for local development with MinIO):
 
 ```
 VOILE_S3_ACCESS_KEY_ID=MINIO_ACCESS_KEY
-VOILE_S3_SECRET_KEY_ACCESS=MINIO_SECRET_KEY
+VOILE_S3_SECRET_ACCESS_KEY=MINIO_SECRET_KEY
 VOILE_S3_BUCKET_NAME=glam-storage
 VOILE_S3_PUBLIC_URL=https://minio.local:9000
 VOILE_S3_PUBLIC_URL_FORMAT={endpoint}/{bucket}/{key}
@@ -80,11 +80,22 @@ name, e.g. `https://minio.local:9000/my-bucket/path/to/object.pdf?...`.
 ### Streaming fallback behaviour
 
 If the adapter cannot return a presigned URL the download controller will
-fall back to proxying the remote file through the application. To avoid
-buffering large files in memory this proxy uses a chunked HTTP response
-and streams the remote body to the client as it downloads. This preserves
-authorization but consumes server bandwidth and is slower than a direct
-S3 download.
+fall back to proxying the remote file through the application. Since 0.1.38
+the proxy streams through [Finch](https://hexdocs.pm/finch) (the legacy
+hackney client was removed in 0.1.50, and Finch remains the client since
+then). To avoid buffering large files in memory the proxy uses a chunked
+HTTP response and streams the remote body to the client as it downloads.
+This preserves authorization but consumes server bandwidth and is slower
+than a direct S3 download.
+
+Two hardening guarantees apply to the fallback:
+
+- **SSRF validation** — the remote URL is validated before fetching; hosts
+  that resolve to private, loopback, link-local, or metadata addresses are
+  rejected with a 403.
+- **No redirect following** — Finch never follows redirects. A 3xx response
+  from the object store is refused with a 403 rather than being followed, so
+  a redirect cannot point the server at internal services.
 
 ## Developer notes
 

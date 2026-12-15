@@ -61,7 +61,7 @@ flowchart TD
 
 ### As a Reviewer (Target Node Librarian)
 
-1. Check `/manage/transfers` for pending requests
+1. Check `/manage/catalog/transfers` for pending requests
 2. Review transfer details and reason
 3. Approve or deny with notes
 4. Item location updates automatically upon approval
@@ -84,8 +84,8 @@ flowchart TD
 
 ## URL Paths
 
-- **View All Transfers**: `/manage/transfers`
-- **View Transfer Detail**: `/manage/transfers/:id`
+- **View All Transfers**: `/manage/catalog/transfers`
+- **View Transfer Detail**: `/manage/catalog/transfers/:id`
 
 ## Key Features
 

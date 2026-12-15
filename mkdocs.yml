@@ -49,9 +49,6 @@ plugins:
   # Exclude plugin — prevents listed files/globs from being copied into `site/`.
   # Paths are relative to the `docs/` directory.
   - exclude:
-      files:
-        # Example: exclude a single page from the build (remove or edit as needed)
-        #- features/transfers/flow-diagrams.md
       glob:
         # Example: exclude any draft files named `draft-*.md` anywhere under `docs/`
         - "**/draft-*.md"
@@ -91,8 +88,11 @@ nav:
   - Architecture:
       - Overview: architecture/index.md
       - System Architecture: architecture/overview.md
+      - Database Schema: architecture/database-schema.md
       - Data Flow: architecture/data-flow.md
   - Features:
+      - Dashboard:
+          - Dashboard v2 Shell: features/dashboard/index.md
       - Catalog:
           - Module Guide: features/catalog/module-guide.md
           - Circulation Module Guide: features/circulation/module-guide.md
@@ -103,8 +103,13 @@ nav:
           - Ledger Implementation: features/circulation/ledger-implementation.md
       - GLAM:
           - Dashboard Guide: features/glam/dashboard-guide.md
-          - Manual: features/glam/manual.md
           - RBAC Complete Guide: features/glam/rbac-complete-guide.md
+      - Members:
+          - Clearance Letters: features/members/clearance-letters.md
+      - Read On Spot:
+          - Module Guide: features/read-on-spot/index.md
+      - API:
+          - API v1 Reference: features/api/index.md
       - Attachments:
           - Overview: features/attachments/index.md
           - Access Control: features/attachments/access-control.md
@@ -147,6 +152,7 @@ nav:
   - Authentication:
       - Overview: authentication/index.md
       - Auth System: authentication/auth-system.md
+      - SSO (PAuS & Google): authentication/sso.md
       - RBAC Guide: authentication/rbac-complete-guide.md
       - RBAC Quick Reference: authentication/rbac-quick-reference.md
       - Role Management:
@@ -177,18 +183,20 @@ nav:
   - Configuration:
       - Node Loan Rules: configuration/node-loan-rules.md
       - Node Management: configuration/node-management.md
+      - Default Node for Items: configuration/default-node-for-items.md
       - Storage Auto Selection: configuration/storage-auto-selection.md
   - Deployment:
       - Overview: deployment/index.md
-      - CI Deploy: deployment/ci-deploy.md
+      - CI & Manual Deploy: deployment/ci-deploy.md
       - Podman Deployment: deployment/podman-deployment.md
+  - Security:
+      - Overview: security/index.md
   - Reference:
       - Quick Reference: reference/quick-reference.md
       - Implementation Summary: reference/implementation-summary.md
       - Migration Guide: reference/migration-guide.md
       - Migration Analysis: reference/migration-analysis.md
       - Database Enhancements: reference/database-enhancements.md
-      # Removed several reference pages that were deleted: leftover-migration, simple-csv-import, simplified-csv-import-summary, import-fixes
       - Onboarding Flow: reference/onboarding-flow.md
       - Seeds Idempotency: reference/seeds-idempotency.md
       - Sequence Diagrams: reference/sequence-diagrams.md

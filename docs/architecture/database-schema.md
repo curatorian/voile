@@ -10,6 +10,9 @@ This document is a single authoritative reference that merges the high-level ove
 
 Canonical source: `priv/repo/migrations/` — consult the migrations for authoritative, line-level details and historical evolution.
 
+> [!NOTE]
+> **Snapshot scope.** The per-table reference below covers the schema as of the mid-2025 baseline, with `transfer_requests`, `user_api_tokens`, and the stock-opname tables included. Tables and columns added by the 2026 migrations are summarized in the [2026 additions](#2026-additions) section at the end. **`priv/repo/migrations/` is authoritative** — when this document and a migration disagree, trust the migration.
+
 ---
 
 Contents
@@ -23,8 +26,8 @@ Contents
   - Attachments & access control
   - Library / circulation domain
   - Stock opname / transfers / payments / logs / settings
+  - 2026 additions
 - Maintenance tips and quick inspection SQLs
-- Next steps you can request
 
 ---
 
@@ -81,8 +84,6 @@ Contents
 ## Per-table reference
 
 Below are consolidated entries for each table present in the migrations. Each entry lists primary key, columns (type, nullability, defaults), foreign keys, indexes and notable constraints or SQL actions.
-
-(If you need a CSV/JSON export for this content, I can generate that as a follow-up.)
 
 ---
 
@@ -1075,15 +1076,79 @@ Search `priv/repo/migrations` for `execute` lines to find these SQL operations a
 
 ---
 
-## Suggested next steps / optional exports
+## 2026 additions
 
-If you'd like, I can:
-- Generate a machine-friendly CSV or JSON export listing every table/column with type/null/default/fk/notes (one row per column).
-- Produce per-table Markdown tables (compact tabular style: column | type | null | default | FK | notes).
-- Add a small script to parse migrations and auto-generate this document so it's kept in-sync.
+Tables and columns introduced by migrations dated 2026 (plus the adjacent `voile_plugins` / visitor modules). Names are exactly as declared in `priv/repo/migrations/`.
 
-Tell me which format you prefer for downstream uses (CSV, JSON, or compact Markdown tables) and I will produce it and save it under `docs/architecture/`.
+### `voile_plugins` (20260221070000)
 
---- 
+Plugin registry for the extension system (`binary_id` PK):
 
-If you want me to remove one of the prior documents and keep only this merged file, say so and I'll remove the duplicate and ensure only this comprehensive file remains as the canonical reference.
+- `plugin_id :string` (NOT NULL, unique), `module :string` (NOT NULL, unique), `name :string` (NOT NULL), `version :string` (NOT NULL)
+- `author`, `description :text`, `license_type :string` (default `free`), `license_key`
+- `status :string` (NOT NULL, default `installed`; indexed), `error_message :text`, `settings :map` (default `{}`)
+- `installed_at`, `activated_at`, `deactivated_at :utc_datetime`; timestamps
+
+### `visitor_logs` (20260204154943)
+
+Walk-in visitor check-in/check-out tracking (dashboards under `/manage/visitor`):
+
+- `visitor_identifier :string` (NOT NULL), `visitor_name`, `visitor_origin`
+- `check_in_time :utc_datetime` (NOT NULL), `check_out_time :utc_datetime`
+- `ip_address`, `user_agent :text`, `additional_data :map` (default `{}`)
+- FKs: `location_id → mst_locations` (restrict, NOT NULL), `node_id → nodes` (restrict, NOT NULL)
+
+### `visitor_surveys` (20260204154944)
+
+Visitor satisfaction surveys, optionally linked to a visit:
+
+- `rating :integer` (NOT NULL), `comment :text`, `survey_type :string` (default `general`), `ip_address`, `user_agent`, `additional_data :map`
+- FKs: `visitor_log_id → visitor_logs` (nilify, nullable), `location_id`, `node_id` (restrict, NOT NULL)
+
+### `clearance_letters` (20260424100000, identifier added 20260426120000)
+
+Clearance-letter records (*Surat Keterangan Bebas Perpustakaan*) used by `Voile.Clearance`:
+
+- `letter_number :string` (NOT NULL), `sequence_number :integer` (NOT NULL), `identifier :string` (nullable, added later)
+- `member_id → users` (restrict, NOT NULL), `member_snapshot :map` (NOT NULL), `generated_at :utc_datetime` (NOT NULL)
+- Revocation: `is_revoked :boolean` (default `false`), `revoked_at`, `revoked_by_id → users` (nilify), `revoke_reason :string`
+- Indexes: unique on `letter_number` and `sequence_number`; indexes on `member_id`, `is_revoked`, and composite `(member_id, identifier)`
+
+### `lib_read_on_spots` (20260416050141)
+
+In-library "Read On Spot" sessions (dashboard at `/manage/glam/library/read_on_spot`):
+
+- `read_at :utc_datetime` (nullable — set when the session is read), `notes :string`
+- FKs (all nilify): `item_id → items`, `node_id → nodes`, `location_id → mst_locations`, `recorded_by_id → users`
+
+### Node loan-rule columns (20260110000001)
+
+`nodes` gains per-node circulation policy columns:
+
+- `override_loan_rules :boolean` (default `false`)
+- Limits: `max_items`, `max_days`, `max_renewals`, `max_reserves`, `max_concurrent_loans :integer`
+- Fines: `fine_per_day`, `max_fine :decimal(15,2)`, `currency :string` (default `IDR`)
+- Policy: `can_reserve`, `can_renew :boolean`, `digital_access_enabled :boolean` (default `true`), `require_deposit :boolean` (default `false`), `deposit_amount :decimal(15,2)`, `allow_external_returns`, `allow_inter_node_loans :boolean` (default `true`)
+- Scheduling & misc: `operating_hours :map`, `holiday_schedule :map`, `auto_close_on_holidays :boolean` (default `true`), `custom_rules :map` (default `{}`)
+
+### Collection review fields (20260129000000)
+
+`collections` gains a review workflow: `reviewed_at :utc_datetime`, `reviewed_by_id → users` (nilify), `review_notes :text`.
+
+### Other 2026 schema touches
+
+- `lib_reservations.item_id` made nullable (`20260425120000`) and a unique index added on `lib_requisitions.title`
+- `20260225003811` makes `collection_logs` collection FKs `on_delete: :delete_all`
+- `20260210051644` adds OAI-PMH query indexes; `20260211101713` adds a unique index on `settings`
+- `20260309000000` replaces the collections listing covering index (`fix_collections_listing_covering_idx`) and `20260319081533` adjusts the `items_barcode_length_check` constraint
+
+### Expression indexes for hot paths (20260714080000)
+
+Functional indexes that let `DATE(...)` / `COALESCE(...)` predicates use the index:
+
+- `lib_circulation_history_date_idx` on `lib_circulation_history ((DATE(event_date)))`
+- `lib_read_on_spots_coalesce_idx` on `lib_read_on_spots ((COALESCE(read_at, inserted_at)))`
+- `users_fullname_coalesce_trgm_idx` on `users USING gin ((COALESCE(fullname, '')) gin_trgm_ops)` — for `ilike` member search
+- `visitor_logs_check_in_date_idx` on `visitor_logs ((DATE(check_in_time)))`
+
+---

@@ -1,179 +1,87 @@
-# Authorization Seeds Setup
+# Seeds Setup
 
-## Summary
+## The Seed Pipeline
 
-I've integrated the authorization system seeds into your existing database seeding process. Now every time you run `mix ecto.reset` or `mix ecto.setup`, the roles and permissions will be automatically populated.
+Seeding is wired into the `ecto.setup` Mix alias in `mix.exs`:
 
-## What Was Changed
-
-### 1. **priv/repo/seeds.exs** (NEW)
-- Created a simple entry point that Mix will find
-- Delegates to your actual seeds file in `priv/repo/seeds/seeds.exs`
-
-### 2. **priv/repo/seeds/seeds.exs** (UPDATED)
-- Added authorization seeds loading at the end of the file:
 ```elixir
-# Load Authorization System (Roles and Permissions)
-IO.puts("\n🔐 Loading Authorization System...")
-Code.require_file("priv/repo/seeds/authorization_seeds.ex")
-Voile.Repo.Seeds.AuthorizationSeeds.run()
+"ecto.setup": [
+  "ecto.create",
+  "ecto.migrate",
+  "run priv/repo/seeds/seeds.exs",
+  "run priv/repo/seeds/metadata_resource_class.exs",
+  "run priv/repo/seeds/authorization_seeds_runner.exs",
+  "run priv/repo/seeds/glam_metadata_seeds.exs",
+  "run priv/repo/seeds/metadata_properties.exs",
+  "run priv/repo/seeds/master.exs"
+]
 ```
 
-### 3. **priv/repo/seeds/authorization_seeds.ex** (IMPROVED)
-- Enhanced output formatting for better visibility
-- Added detailed summary showing each role and its permission count
-- Seeds are idempotent (safe to run multiple times)
+So the full pipeline, in order:
 
-### 4. **priv/repo/seeds/master.exs** (UPDATED)
-- Creates member types (Administrator, Staff, Members, Guest)
-- Creates admin user (admin@voile.id)
-- Automatically assigns super_admin role to admin user
+| # | Script | What it seeds |
+|---|--------|---------------|
+| 1 | `seeds.exs` | Metadata vocabularies (Dublin Core, BIBO, FOAF, …) and system settings (`app_name`, `app_contact_email`, theme colors, storage adapter, …) |
+| 2 | `metadata_resource_class.exs` | Metadata resource classes |
+| 3 | `authorization_seeds_runner.exs` | Loads `Voile.Repo.Seeds.AuthorizationSeeds` and calls `run/0` — seeds all default permissions (39) and roles (9) |
+| 4 | `glam_metadata_seeds.exs` | GLAM metadata standards (28 vocabularies across Gallery, Library, Archive, Museum) |
+| 5 | `metadata_properties.exs` | Metadata properties for the seeded vocabularies |
+| 6 | `master.exs` | Member types (6), the default admin users (`admin@voile.id`, `reviewer@voile.id`), and locations |
 
-## What Gets Seeded
-
-### Permissions (27 total)
-- **Collections**: create, read, update, delete, publish, archive
-- **Items**: create, read, update, delete, export, import
-- **Metadata**: edit, manage
-- **Users**: create, read, update, delete, manage_roles
-- **Roles**: create, update, delete
-- **Permissions**: manage
-- **System**: settings, audit, backup
-
-### Roles (5 total)
-1. **super_admin** - Full system access (27 permissions)
-2. **admin** - Administrative access without system settings (16 permissions)
-3. **editor** - Can manage collections and items (11 permissions)
-4. **contributor** - Can create and edit own content (5 permissions)
-5. **viewer** - Read-only access (3 permissions)
-
-### Member Types (6 total)
-1. **Administrator** - System administrator with unlimited access
-2. **Staff** - Library staff with extended borrowing privileges
-3. **Member (Organization)** - Institutional membership
-4. **Member (Verified)** - Verified individual member
-5. **Member (Affirmation)** - Self-declared member
-6. **Guest** - Temporary guest access
-
-### Default Admin User
-- **Email**: admin@voile.id
-- **Username**: admin
-- **Password**: super_long_password (⚠️ Change this immediately in production!)
-- **Role**: super_admin
-- **Member Type**: Administrator
+Ordering matters: authorization seeds run **before** `master.exs`, because the
+master seeds assign the `super_admin` role to the admin users.
 
 ## Usage
 
-### Running Seeds
-
 ```bash
-# Reset database and run all seeds (includes authorization)
+# Create, migrate, and run the full seed pipeline
+mix ecto.setup
+
+# Drop everything and start over
 mix ecto.reset
 
-# Or manually run seeds
-mix run priv/repo/seeds.exs
-
-# Or run just authorization seeds
-mix run priv/repo/seeds/authorization_seeds.ex
-
-# Or run just master seeds (member types and admin user)
+# Re-run just one step
 mix run priv/repo/seeds/master.exs
 ```
 
-### Login as Admin
+!!! note
+    `mix setup` runs `deps.get`, `ecto.setup`, asset setup/build, and Swagger
+    spec generation — the fastest way to bootstrap a fresh checkout.
 
-After seeding, you can login with:
-- **Email**: admin@voile.id
-- **Password**: super_long_password
+## Authorization Seeds
 
-⚠️ **IMPORTANT**: Change this password immediately after first login!
-
-### Assign Roles to Users
-
-After seeding, you can assign roles to users in IEx:
+`authorization_seeds_runner.exs` is a thin runner so `mix run` can execute the
+`.ex` module. The module `Voile.Repo.Seeds.AuthorizationSeeds` provides:
 
 ```elixir
-# Start IEx
-iex -S mix
-
-# Assign super_admin to a user by email
-alias VoileWeb.Auth.Authorization
-alias Voile.Repo
-alias Voile.Schema.Accounts.{User, Role}
-
-# Get user and role
-user = Repo.get_by(User, email: "admin@example.com")
-role = Repo.get_by(Role, name: "super_admin")
-
-# Assign role
-{:ok, assignment} = Authorization.assign_role(user.id, role.id)
+Voile.Repo.Seeds.AuthorizationSeeds.run()                  # permissions + roles
+Voile.Repo.Seeds.AuthorizationSeeds.seed_permissions()     # 39 default permissions
+Voile.Repo.Seeds.AuthorizationSeeds.seed_roles()           # 9 default roles
+Voile.Repo.Seeds.AuthorizationSeeds.assign_super_admin("user@example.com")
+Voile.Repo.Seeds.AuthorizationSeeds.list_permissions()     # grouped listing
+Voile.Repo.Seeds.AuthorizationSeeds.list_roles()           # roles with permission counts
 ```
 
-Or use the helper function from the seeds file:
+Everything is idempotent — running the seeds again updates existing roles with
+the current permission lists instead of duplicating them. See
+[Admin User Setup](admin-user.md) for credentials and
+[RBAC Guide](../authentication/rbac-guide.md) for the permission and role model.
 
-```elixir
-# In IEx
-Code.require_file("priv/repo/seeds/authorization_seeds.ex")
-Voile.Repo.Seeds.AuthorizationSeeds.assign_super_admin("admin@example.com")
-```
+## GLAM Metadata Seeds
 
-### View Current Permissions and Roles
+`glam_metadata_seeds.exs` seeds 28 GLAM metadata standards (dcterms, MODS,
+ISAD(G), CIDOC CRM, SPECTRUM, LIDO, …). For production-scale inserts there is
+also `priv/repo/seeds/glam_metadata_seed_inserts.sql` — 24 vocabularies and 353
+properties with production ID offsets, ready to paste into a SQL client.
 
-```elixir
-# In IEx
-Code.require_file("priv/repo/seeds/authorization_seeds.ex")
+## Notes
 
-# List all permissions grouped by category
-Voile.Repo.Seeds.AuthorizationSeeds.list_permissions()
-
-# List all roles with their permissions
-Voile.Repo.Seeds.AuthorizationSeeds.list_roles()
-```
-
-## Example Output
-
-When you run `mix ecto.reset`, you'll see:
-
-```
-🔐 Seeding authorization system...
-==================================================
-  📋 Creating permissions...
-  ✓ 27 permissions created/verified
-  👥 Creating roles with permissions...
-  ✓ 5 roles created/verified:
-    • super_admin: 27 permissions
-    • admin: 16 permissions
-    • editor: 11 permissions
-    • contributor: 5 permissions
-    • viewer: 3 permissions
-==================================================
-✅ Authorization system seeded successfully!
-
-👥 Loading Member Types and Admin User...
-✅ Assigned super_admin role to admin@voile.id
-```
-
-## Important Notes
-
-1. **Idempotent**: Seeds can be run multiple times safely. Existing permissions and roles will be updated, not duplicated.
-
-2. **Permission Updates**: If you modify the permissions list in `PermissionManager.seed_default_roles()`, running the seeds again will update existing roles with the new permissions.
-
-3. **User Assignments**: User role assignments are NOT reset when you run seeds. Only the roles and permissions themselves are created/updated.
-
-4. **Custom Roles**: If you create custom roles in production, they will NOT be affected by running seeds. Only the 5 default roles are managed.
-
-## Next Steps
-
-1. Run `mix ecto.reset` to test the complete setup
-2. Login with admin@voile.id / super_long_password
-3. **CHANGE THE ADMIN PASSWORD** immediately!
-4. Create additional users as needed
-5. Assign appropriate roles to users
-6. Test the authorization system in your application
-
-## Reference
-
-- Authorization Guide: `scripts/guide/AUTH_SYSTEM.md`
-- RBAC Guide: `scripts/guide/RBAC_GUIDE.md`
-- Implementation Summary: `scripts/guide/IMPLEMENTATION_SUMMARY.md`
+1. **Idempotent**: all seeds are safe to run multiple times. Permissions and
+   roles are created-or-updated, never duplicated.
+2. **User assignments are preserved**: re-running seeds does not reset user
+   role assignments.
+3. **Custom roles are unaffected**: only the 9 built-in roles are managed by
+   the authorization seeds.
+4. `priv/repo/seeds/pustakawan.exs` exists in the repository but is **not**
+   part of the `ecto.setup` pipeline — it is a standalone script that creates
+   role-based test accounts per node.

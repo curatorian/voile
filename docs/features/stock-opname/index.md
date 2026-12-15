@@ -57,9 +57,11 @@ flowchart TD
 | Status | Description | Available Actions |
 |--------|-------------|-------------------|
 | **Draft** | Just created, not started | Start, Edit, Cancel |
+| **Initializing** | Background task inserting session items (async) | View progress only |
 | **In Progress** | Librarians are scanning items | Scan, Complete (admin) |
 | **Completed** | Ready for review | Review, Request Revision |
 | **Pending Review** | Awaiting admin approval | Approve, Reject, Request Revision |
+| **Applying** | Approved changes being applied in batches (background task) | View live progress |
 | **Approved** | Changes have been applied | View only |
 | **Rejected** | Session cancelled, no changes | View only |
 
@@ -95,11 +97,12 @@ flowchart TD
 
 ## URL Paths
 
-- **List Sessions**: `/manage/stock-opname`
-- **New Session**: `/manage/stock-opname/new`
-- **Session Details**: `/manage/stock-opname/:id`
-- **Scan Items**: `/manage/stock-opname/:id/scan`
-- **Review**: `/manage/stock-opname/:id/review`
+- **List Sessions**: `/manage/catalog/stock_opname`
+- **New Session**: `/manage/catalog/stock_opname/new`
+- **Session Details**: `/manage/catalog/stock_opname/:id`
+- **Scan Items**: `/manage/catalog/stock_opname/:id/scan`
+- **Review**: `/manage/catalog/stock_opname/:id/review`
+- **Librarian Reports**: `/manage/catalog/stock_opname/report`
 
 ## Related Documentation
 

@@ -32,14 +32,8 @@ Visual diagrams showing how data flows through the system, including LiveView st
 **Key Topics:**
 
 - Client-server data flow
-- Presigned URL handling for attachments
+- Storage adapters (local vs. S3 presigned uploads)
 - LiveView stream management for collections
-
-### System Diagrams
-
-Mermaid diagram source for the complete system architecture.
-
-[View System Diagrams →](diagrams.mmd)
 
 ## Technology Stack
 
@@ -52,7 +46,21 @@ Mermaid diagram source for the complete system architecture.
 | Phoenix LiveView | - | Real-time UI |
 | Ecto | - | Database wrapper |
 | PostgreSQL | 14+ | Primary database |
-| Oban | - | Background job processing |
+
+**Background work** runs on custom supervised schedulers rather than a job queue:
+
+- `Voile.Task.LoanReminderScheduler` (`lib/voile/task/loan_reminder_scheduler.ex`) — GenServer that checks loans due soon (default reminder days `3, 1`, configurable via `VOILE_LOAN_REMINDER_DAYS`) and enqueues reminder emails
+- `Voile.Task.SuspensionExpiryScheduler` (`lib/voile/task/suspension_expiry_scheduler.ex`) — GenServer that automatically lifts expired suspensions daily
+- `Voile.Notifications.EmailQueue` (`lib/voile/notifications/email_queue.ex`) — rate-limited, retrying async email queue with bounded size
+
+### Observability
+
+| Technology | Purpose |
+|------------|---------|
+| OpenTelemetry | Distributed traces, exported via OTLP/HTTP to the endpoint in `VOILE_OTEL_EXPORTER_ENDPOINT` |
+| OpenObserve | Trace endpoint organization/auth via `VOILE_OPENOBSERVE_*`, plus log shipping when `VOILE_OPENOBSERVE_LOGS_URL` is set |
+
+Both are wired in `config/runtime.exs` and activate only when the corresponding environment variables are set.
 
 ### Frontend
 
@@ -94,7 +102,8 @@ flowchart TB
     end
     
     subgraph Background
-        Oban[Oban Jobs]
+        Schedulers[LoanReminder / SuspensionExpiry Schedulers]
+        EmailQ[EmailQueue]
         Mailer[Email System]
     end
     
@@ -106,11 +115,15 @@ flowchart TB
     Contexts --> Repo
     Repo --> DB
     Contexts --> S3
-    Contexts --> Oban
-    Oban --> Mailer
+    Schedulers --> EmailQ
+    EmailQ --> Mailer
 ```
 
 ## Key Design Patterns
+
+### Dashboard v2 Design System
+
+The dashboard UI is built on a shared design system in `VoileWeb.DashboardComponents` (`lib/voile_web/components/dashboard_components.ex`): semantic surface/tone tokens (e.g. `surface-card`, `tone-soft`), reusable stat cards, toolbars, and state components used across all dashboard LiveViews.
 
 ### LiveView Streams
 
@@ -142,4 +155,3 @@ VOILE supports multi-node (branch) deployments:
 
 - [Catalog Module Guide](../features/catalog/module-guide.md) - Catalog architecture details
 - [Circulation Module Guide](../features/circulation/module-guide.md) - Circulation architecture details
- - [GLAM Module Notes](../features/glam/manual.md) - GLAM namespace structure

@@ -183,6 +183,15 @@ ALTER TABLE lib_fines ADD CONSTRAINT fines_paid_amount_check
 CHECK (paid_amount <= amount);
 ```
 
+## 2026-03 Index Migrations
+
+Two index-related migrations landed in March 2026 (verified in `priv/repo/migrations/`):
+
+- **`20260309000000_fix_collections_listing_covering_idx`** — repairs the collections listing covering index so published-collection listing queries scan an index that matches the actual column set/order used by the dashboard.
+- **`20260319081533_update_items_barcode_length_check`** — updates the `items_barcode_length_check` constraint so barcode validation matches the barcode formats actually issued.
+
+For 2026-07 expression indexes on hot query paths (`DATE()`/`COALESCE()` predicates), see the [2026 additions section of the database schema reference](../architecture/database-schema.md#2026-additions).
+
 ## Performance Impact Estimates
 
 Based on PostgreSQL best practices and typical GLAM workload patterns:
@@ -265,7 +274,10 @@ ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;
 - pgAdmin 4: Visual index usage monitoring
 - pg_stat_statements: Query performance tracking
 - pgBadger: Log analysis for slow queries
-- Grafana + Prometheus: Real-time metrics
+- OpenTelemetry + OpenObserve: application traces and log shipping (wired in `config/runtime.exs` via `VOILE_OTEL_EXPORTER_ENDPOINT` / `VOILE_OPENOBSERVE_*`)
+
+> [!NOTE]
+> PromEx / Prometheus metrics were **removed in 0.1.30** (the `prom_ex` dependency, `Voile.PromEx` module, and `/metrics` route were all dropped). The current observability stack is OpenTelemetry traces exported to OpenObserve via OTLP/HTTP, plus optional OpenObserve log shipping when `VOILE_OPENOBSERVE_LOGS_URL` is set.
 
 ## Documentation
 - All indexes include comments explaining their purpose

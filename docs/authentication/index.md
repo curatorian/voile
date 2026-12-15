@@ -12,6 +12,7 @@ VOILE uses a comprehensive Role-Based Access Control (RBAC) system that provides
 - **Permission Hierarchy**: Explicit denials override role-based grants
 - **Time-Based Permissions**: Support for expiring permissions and role assignments
 - **Collection-Level Permissions**: Fine-grained control over collection access
+- **Single Sign-On**: Google OAuth and PAuS ID (see [SSO Login](sso.md))
 
 ## Core Documentation
 
@@ -39,20 +40,25 @@ Guides for managing user roles:
 
 - [Role Management Guide](role-management-guide.md) - Complete guide for role management
 - [Role Management Quick Reference](role-management-quick-ref.md) - Quick reference card
- - [Role Management Quick Reference](role-management-quick-ref.md) - Quick reference card
 
 ## Permission Management
 
 Guides for managing permissions:
 
 - [Permission Management Quick Reference](permission-management-quick-ref.md) - Quick reference card
- 
+
+## Single Sign-On
+
+VOILE supports logging in with Google OAuth and PAuS ID (Universitas
+Padjadjaran SSO):
+
+- [SSO Login Guide](sso.md) - Google OAuth and PAuS SSO configuration
 
 ## RBAC Implementation Details
 
 Technical documentation for RBAC implementation:
 
- - [RBAC Implementation Summary](rbac-implementation-summary.md) - Summary of what was built
+ - [RBAC Implementation Summary](rbac-implementation-summary.md) - Historical implementation log (October 2025)
 
 ## Additional Topics
 
@@ -60,15 +66,19 @@ Technical documentation for RBAC implementation:
 
 ## Default Roles
 
-VOILE comes with 5 pre-configured roles:
+VOILE comes with 9 pre-configured roles:
 
 | Role | Description | Permission Count |
 |------|-------------|------------------|
-| `super_admin` | Full system access | 27 permissions |
-| `admin` | Administrative access (no system settings) | 16 permissions |
-| `editor` | Can manage collections and items | 11 permissions |
+| `super_admin` | Full system access | 41 permissions |
+| `admin` | Administrative access (no system settings) | 17 permissions |
+| `editor` | Can manage collections and items | 10 permissions |
 | `contributor` | Can create and edit own content | 5 permissions |
 | `viewer` | Read-only access | 3 permissions |
+| `librarian` | Library curator | 26 permissions |
+| `archivist` | Archive curator | 13 permissions |
+| `gallery_curator` | Gallery curator | 13 permissions |
+| `museum_curator` | Museum curator | 13 permissions |
 
 ## Quick Usage Examples
 

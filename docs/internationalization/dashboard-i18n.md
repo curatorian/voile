@@ -1,5 +1,26 @@
 # Dashboard i18n Translation Guide
 
+This guide covers translating the Voile dashboard (`/manage/*`) UI. The complete Indonesian
+(`id`) locale shipped in **0.1.48** — 140 strings across all dashboard surfaces on the
+dashboard v2 shell — so this page now serves mainly as a reference for maintaining
+translations and for English.
+
+## Dashboard components and locale
+
+The dashboard component library is `VoileWeb.DashboardComponents`
+(`lib/voile_web/components/dashboard_components.ex`, renamed from the legacy
+`VoileDashboardComponents` in **0.1.47**). It is imported automatically by
+the `live_view_dashboard` / `controller_dashboard` macros in `VoileWeb`, so every `/manage/*`
+LiveView and the metaresource controllers can use it directly — and it translates its own
+strings via `VoileWeb.Gettext`.
+
+Dashboard LiveViews attach a locale hook automatically: `use VoileWeb, :live_view_dashboard`
+adds `on_mount: {VoileWeb.Live.Hooks.LocaleHook, :set_locale}` so the locale chosen by the
+`Locale` plug (per-session) is applied to each LiveView process on mount. Gettext 1.0 stores
+the locale per process, which is why the hook exists. Plugin pages rendered through
+`VoileWeb.PluginRouterLive` pass the current locale into the child LiveView session, keeping
+plugin UIs in sync with the site locale. Details: [i18n Guide](i18n-guide.md#plugin-translations).
+
 ## Quick Translation Pattern
 
 ### For `.ex` Files (LiveView modules)
@@ -152,7 +173,7 @@ Wrap display text in `{gettext()}`:
 - You don't have permission → "Anda tidak memiliki izin"
 - Viewing collections based on your role → "Melihat koleksi berdasarkan peran Anda"
 
-## Step-by-Step Translation Workflow
+## Maintenance Workflow
 
 ### 1. Extract New Strings
 ```bash
@@ -182,27 +203,6 @@ mix expo.msguniq priv/gettext/en/LC_MESSAGES/default.po --output-file priv/gette
 mix compile
 mix phx.server
 ```
-
-## Priority Files to Translate
-
-### High Priority (User-Facing)
-1. ✅ `lib/voile_web/live/dashboard/dashboard_live.ex`
-2. ✅ `lib/voile_web/live/dashboard/catalog/index.ex`
-3. ✅ `lib/voile_web/components/voile_dashboard_components.ex`
-4. ⏳ `lib/voile_web/live/dashboard/catalog/collection_live/index.html.heex` (in progress)
-5. `lib/voile_web/live/dashboard/catalog/item_live/index.html.heex`
-6. `lib/voile_web/live/dashboard/glam/index.ex`
-7. `lib/voile_web/live/dashboard/glam/library/circulation/index.ex`
-
-### Medium Priority (Admin Features)
-- Master data pages (creator, publisher, location, etc.)
-- Settings pages
-- Metaresource pages
-
-### Low Priority (Advanced Features)
-- Import/export wizards
-- Detailed forms
-- Advanced filters
 
 ## Bulk Translation Tips
 
@@ -237,28 +237,14 @@ For common patterns, use Find & Replace with regex:
 
 ## Current Progress
 
-✅ **Completed:**
-- Main dashboard
-- Catalog overview
-- Dashboard components (search widget, menu bar)
-- Core components (already done)
-- Main layout (already done)
-- Homepage (already done)
+✅ **Shipped (0.1.48):**
+- Complete Indonesian `id` locale — 140 dashboard strings across all dashboard surfaces
+- Dashboard v2 shell (`VoileWeb.DashboardComponents`)
+- Main dashboard, catalog overview, GLAM section, library circulation
+- Core components, main layout, homepage (previously completed)
 
-⏳ **In Progress:**
-- Collection listing page
-
-📋 **Remaining:**
-- Collection details/show page
-- Collection form component
-- Item listing page
-- Item details/show page
-- Item form component
-- GLAM section (Gallery, Library, Archive, Museum)
-- Library circulation (transactions, reservations, fines, requisitions)
-- Master data pages (creator, publisher, locations, topics, places, frequencies, member types)
-- Settings pages
-- Metaresource pages
+New dashboard strings introduced after 0.1.48 are extracted and merged through the
+maintenance workflow above.
 
 ## Translation File Locations
 

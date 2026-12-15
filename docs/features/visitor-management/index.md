@@ -1,56 +1,32 @@
 # Visitor Management System
 
-This document describes the Visitor Management System feature, which allows tracking visitors, collecting feedback through surveys, and generating reports.
+This document describes the Visitor Management System, which allows tracking visitors on-site (check-in and check-out), collecting feedback, and generating statistics reports.
 
 ## Overview
 
-The Visitor Management System consists of three main components:
+The Visitor Management System consists of these components:
 
-1. **Public Visitor Check-In** - A public-facing page where visitors can register their visits
-2. **Public Survey Form** - A public-facing page where visitors can provide feedback
-3. **Dashboard & Reports** - Staff/admin pages for viewing statistics
+1. **Public Visitor Check-In** - A public-facing page where visitors register their visits
+2. **Public Visitor Check-Out** - A public-facing page where visitors end their visit (with an optional feedback step)
+3. **Dashboard & Reports** - Staff/admin pages for viewing statistics, per-location statistics, logs, and survey results
 
-The system uses existing `mst_locations` (master locations) data, so there's no need for separate room management - simply configure your locations through the existing master data management interface.
+The system uses the existing `mst_locations` (master locations) data, so there's no need for separate room management — simply configure your locations through the existing master data management interface.
 
 Note: The visitor system was refactored to use the existing `mst_locations` table. The migration `20260204162521_refactor_visitor_to_use_locations.exs` renames `visitor_room_id` to `location_id` and removes the `visitor_rooms` table. After updating your code, run `mix ecto.migrate` and ensure `mst_locations` entries have `is_active = true`.
 
-#### `visitor_logs`
-Records each visitor check-in.
-
-- `id` - Primary key
-- `visitor_identifier` - User ID, student number, or name (required)
-- `location_id` - Foreign key to `mst_locations` (required)
-
-**Indexes:**
-- `location_id`
-- `node_id`
-- `ip_address` - IP address
-- `user_agent` - Browser user agent
-- `additional_data` - JSONB field for extra data
-- `visitor_log_id` - Optional link to visitor log
-- `location_id` - Foreign key to `mst_locations` (required)
-- `node_id` - Foreign key to `nodes` (required)
-- `inserted_at`, `updated_at` - Timestamps
-**Indexes:**
-   2. Select location within the node (from `mst_locations`)
-- `node_id`
-- `visitor_log_id`
-- `rating`
-- `inserted_at`
-- `survey_type`
-
 ## Public Routes
-### Visitor Check-In
-   2. Select location within the node (from `mst_locations`)
 
-**Access:** Public (no authentication required)
-#### Visitor Log Entry
-- `location_id` - Foreign key to `mst_locations` (required)
+Both public routes require no authentication.
+
+### Visitor Check-In
+
+**URL:** `/visitor`
+
 **Features:**
+
 - Multi-step workflow:
-#### Survey Entry
-- `location_id` - Foreign key to `mst_locations` (required)
-  2. Select room/location within the node (from `mst_locations`)
+  1. Select the node (location/faculty)
+  2. Select location within the node (from `mst_locations`)
   3. Fill in visitor information
 - Virtual keyboard for easy data entry
 - Input fields:
@@ -58,35 +34,100 @@ Records each visitor check-in.
   - Visitor origin/type (Student, Faculty, Alumni, etc.) - Optional
 - Auto-reset after successful check-in
 
-### Visitor Survey
-**URL:** `/visitor/survey`
+### Visitor Check-Out
 
-**Access:** Public (no authentication required)
+**URL:** `/visitor/checkout`
 
 **Features:**
+
 - Multi-step workflow:
-  1. Select location/node
-  2. Select room/location within the node (from `mst_locations`)
-  3. Submit feedback
-- Star-based rating (1-5 stars) - Required
-- Optional text comment (up to 2000 characters)
-- Auto-reset after successful submission
+  1. Select the node and location
+  2. Enter the visitor identifier used at check-in
+  3. Confirm check-out
+- After check-out, an optional satisfaction survey is offered (star rating + comment)
+- Auto-reset after successful check-out
 
 ## Staff/Admin Routes
 
+All staff/admin routes require authentication.
+
 ### Visitor Statistics Dashboard
+
 **URL:** `/manage/visitor/statistics`
 
-**Access:** Staff and Admin users (requires authentication)
-
 **Features:**
-  - Specific room/location
+
+- Filter by date range, node, and location
 - Statistics shown:
-  - Visitors by room
+  - Visitors by location
   - Visitors by origin/type
   - Rating distribution
   - Daily visitor trend
 - Real-time refresh button
+
+### Statistics by Location (Node)
+
+**URL:** `/manage/visitor/statistics/node`
+
+**Features:**
+
+- Matrix view of visitor statistics grouped by node and location
+- Compare footfall across locations within each node
+
+### Visitor Logs
+
+**URL:** `/manage/visitor/logs`
+
+**Features:**
+
+- Browse and filter the raw check-in/check-out log entries
+- CSV export is available at `/manage/visitor/logs/export`
+
+### Visitor Surveys
+
+**URL:** `/manage/visitor/surveys`
+
+**Features:**
+
+- Browse survey submissions collected at check-out
+- Filter by date range, location, and rating
+
+## Data Model
+
+### `visitor_logs`
+
+Records each visitor check-in and check-out (see `lib/voile/schema/system/visitor_log.ex`).
+
+- `id` - Primary key
+- `visitor_identifier` - User ID, student number, or name
+- `visitor_name` - Optional display name
+- `visitor_origin` - Optional visitor type (Student, Faculty, Alumni, etc.)
+- `check_in_time` - When the visitor checked in
+- `check_out_time` - When the visitor checked out
+- `ip_address` - IP address
+- `user_agent` - Browser user agent
+- `additional_data` - JSONB field for extra data
+- `location_id` - Foreign key to `mst_locations`
+- `node_id` - Foreign key to `nodes`
+
+**Indexes:** `location_id`, `node_id`, `inserted_at`
+
+### `visitor_surveys`
+
+Records feedback submitted during check-out (see `lib/voile/schema/system/visitor_survey.ex`).
+
+- `id` - Primary key
+- `rating` - Star rating (1-5)
+- `comment` - Optional text comment
+- `survey_type` - Survey type (defaults to `general`)
+- `ip_address` - IP address
+- `user_agent` - Browser user agent
+- `additional_data` - JSONB field for extra data
+- `visitor_log_id` - Optional link to the visitor log
+- `location_id` - Foreign key to `mst_locations`
+- `node_id` - Foreign key to `nodes`
+
+**Indexes:** `location_id`, `node_id`, `visitor_log_id`, `rating`, `inserted_at`, `survey_type`
 
 ## Location Management
 
@@ -132,6 +173,9 @@ System.update_visitor_survey(visitor_survey, attrs)
 System.delete_visitor_survey(visitor_survey)
 ```
 
+#### Visitor Statistics
+
+```elixir
 # Get comprehensive visitor statistics
 System.get_visitor_statistics(opts \\ [])
 # %{
@@ -167,21 +211,23 @@ System.get_visitor_statistics(opts \\ [])
 
 4. **Test the Public Pages**
    - Navigate to `/visitor` to test check-in
-   - Navigate to `/visitor/survey` to test survey submission
+   - Navigate to `/visitor/checkout` to test check-out
 
-6. **View Statistics**
+5. **View Statistics**
    - Go to `/manage/visitor/statistics`
+   - Go to `/manage/visitor/statistics/node` for the per-location matrix
    - Filter by date range, location, or room
-   - Export or analyze the data as needed
 
 ## Virtual Keyboard
 
-The visitor check-in page includes a built-in virtual keyboard for easy data entry, especially useful for:
+The visitor check-in and check-out pages include a built-in virtual keyboard for easy data entry, especially useful for:
+
 - Kiosk deployments
 - Touch screen interfaces
 - Environments where physical keyboards are not available
 
 **Features:**
+
 - QWERTY layout
 - Numbers (0-9)
 - Special characters (@, -, _, .)
@@ -207,14 +253,13 @@ The visitor check-in page includes a built-in virtual keyboard for easy data ent
    - Consider your privacy policy regarding visitor data
    - Regularly archive or purge old visitor logs based on retention policy
 
-3. **Survey Design**
-   - Keep the survey simple (1-5 stars + optional comment)
-   - Don't make too many fields required
+3. **Feedback Design**
+   - Keep the check-out survey simple (1-5 stars + optional comment)
    - The system is designed for quick feedback
 
 4. **Statistics**
    - Use date filters to analyze trends
-   - Compare different locations
+   - Compare different locations with the statistics-by-location page
    - Look at rating distributions to identify areas for improvement
 
 5. **Maintenance**
@@ -229,22 +274,6 @@ The visitor management system integrates with:
 - **Nodes System** - Multi-location support
 - **Master Locations (`mst_locations`)** - Uses existing location data for visitor check-in
 - **User Authentication** - For staff/admin access to reports
-
-## Future Enhancements
-
-Potential features for future development:
-
-- Export statistics to CSV/Excel
-- Email notifications for low ratings
-- Visitor check-out tracking
-- QR code generation for quick check-in
-- Integration with membership system
-- SMS notifications
-- Visitor badges/receipts
-- Customizable survey questions
-- API endpoints for external integrations
-- Dashboard widgets for homepage
-- Bulk import/export of visitor data
 
 ## Troubleshooting
 
@@ -262,6 +291,10 @@ Potential features for future development:
 - Check browser console for JavaScript errors
 - Ensure Phoenix LiveView is properly connected
 - Verify the `target` attribute matches the input field ID
+
+**Problem:** Visitor cannot check out
+- Verify the visitor checked in under the same identifier and location
+- Check that the check-out page shows the correct node/location
 
 ## Support
 

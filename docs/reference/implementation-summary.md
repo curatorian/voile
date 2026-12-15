@@ -1,5 +1,8 @@
 # Authorization System Implementation Summary
 
+> [!NOTE]
+> **Historical build-out note.** This document is a snapshot of how the authorization system was built and reviewed early in the project. It is retained for context; for current behavior consult `lib/voile_web/auth/` and the RBAC sections of `docs/reference/quick-reference.md`. The RBAC system has continued to evolve since this review (see the 2026 additions below).
+
 ## Completed Files
 
 ### 1. Core Authorization Module
@@ -103,7 +106,7 @@
 ✅ Added missing `map_permission_to_level/1` function
 ✅ Added missing `get_role_based_permissions/2` function
 ✅ Added missing `get_direct_permissions/2` function
-✅ Fixed table name from `role_permissions` to `roles_permissions` (matching schema)
+✅ Fixed table name reference to `role_permissions` — matching the schema (`Voile.Schema.Accounts.RolePermission` declares `schema "role_permissions"` in `lib/voile/schema/accounts/role_permission.ex:5`)
 ✅ Fixed module reference from `Glam.Collections.CollectionPermission` to `Voile.Schema.Accounts.CollectionPermission`
 ✅ Fixed query binding issues in `has_role_permission?/3`
 
@@ -135,6 +138,8 @@
 - **editor**: Manage collections and items
 - **contributor**: Create and edit own content
 - **viewer**: Read-only access
+
+(Four GLAM curator roles — `librarian`, `archivist`, `gallery_curator`, `museum_curator` — were added later; nine roles are now seeded. See `docs/reference/quick-reference.md`.)
 
 ### 4. Default Permissions
 - Collections: create, read, update, delete, publish, archive
@@ -217,6 +222,15 @@ The system integrates with these schemas:
 - Properly handles expired permissions
 - Thread-safe with proper Repo transactions
 - Comprehensive error handling with custom exceptions
+
+## 2026 RBAC Additions
+
+Since this build-out review, the authorization system gained (all verified in `CHANGELOG.md`):
+
+- **0.1.30 — Member-management rank guards**: admins can no longer assign member types with a higher priority level than their own, nor roles equal to or above their own rank; server-side validation rejects bypass attempts.
+- **0.1.36 — `Authorization.is_librarian?/1`**: new helper following the `is_node_admin?/1` pattern, accepting `User`, `Socket`, `Conn`, or `nil`.
+- **0.1.38 — `VoileWeb.Plugs.APIAuthorization`**: comprehensive permission validation for the API surface, introduced during a security audit.
+- **0.1.43 — API hardening**: the plug assigns a shared `:current_user_id`, mass-assignment of `created_by_id`/`updated_by_id` removed from changesets, and 404 handling fixed across Collections/Items/Fines endpoints.
 
 ## Status
 

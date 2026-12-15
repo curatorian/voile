@@ -24,14 +24,20 @@ All role management features require appropriate permissions:
 
 ## Routes
 
-The role management system is accessible at `/manage/settings/roles` with the following routes:
+The role management system is reachable from two places in the dashboard
+(both map to the same LiveViews):
 
-- `/manage/settings/roles` - List all roles (index)
-- `/manage/settings/roles/new` - Create a new role
-- `/manage/settings/roles/:id` - View role details
-- `/manage/settings/roles/:id/show/edit` - Edit role (modal)
-- `/manage/settings/roles/:id/show/permissions` - Manage permissions (modal)
-- `/manage/settings/roles/:id/edit` - Edit role (dedicated page)
+- `/manage/settings/roles` — under Settings
+- `/manage/members/management/roles` — under Members → Management
+
+Each exposes the following routes:
+
+- `.../roles` - List all roles (index)
+- `.../roles/new` - Create a new role
+- `.../roles/:id` - View role details
+- `.../roles/:id/show/edit` - Edit role (modal)
+- `.../roles/:id/show/permissions` - Manage permissions (modal)
+- `.../roles/:id/edit` - Edit role (dedicated page)
 
 ## LiveView Modules
 
@@ -186,6 +192,37 @@ A dedicated edit page for roles (alternative to modal editing).
 - Removing a user from a role immediately revokes the role's permissions
 - Users that already have a role won't appear in the search results
 
+### Role Hierarchy (Role Rank) — Implemented (0.1.30)
+
+Built-in roles carry a rank (`Authorization.role_rank/1`):
+`super_admin` (4) > `admin` (3) > `librarian` (2) > `staff` (1); custom roles
+rank 0. `Authorization.disallowed_role_ids/2` blocks any user from granting
+**or receiving** a role ranked equal to or above their own highest role —
+super admins are unrestricted. Disallowed roles are hidden in the UI's role
+checkboxes, and server-side validation rejects bypass attempts.
+
+### Expiring Assignments — Supported
+
+`Authorization.assign_role/3` accepts an `expires_at: DateTime` option for
+temporary role assignments; expired assignments are ignored by all
+authorization checks and filtered from user lists. (The management UI does not
+yet expose a date picker — set expirations programmatically.)
+
+### Member-Type Assignment Guard (0.1.30)
+
+In member management, the member-type dropdown is filtered so an admin cannot
+assign a member type with a higher priority level than their own, and
+server-side validation rejects bypasses.
+
+### Librarian Restrictions (0.1.36 / 0.1.37 / 0.1.49)
+
+- Librarians can open the member **Edit Member** tab, but Node, Member Type,
+  Registration Date, Expiry Date, and Assign Roles are hidden — only basic
+  profile fields are editable (0.1.37).
+- Librarians can use the **Extend Membership** tab for themselves and other
+  members; previously super-admin-only (0.1.49).
+- `Authorization.is_librarian?/1` exists for role checks (0.1.36).
+
 ## Database Queries
 
 The system uses optimized queries to:
@@ -221,7 +258,7 @@ The role management UI integrates with the existing RBAC system:
 - Uses `VoileWeb.Auth.Authorization` for permission checks and user assignments
 - Respects the permission hierarchy (denials > grants > roles)
 - Works with scoped permissions and global permissions
-- Supports time-based role assignments (though not exposed in UI yet)
+- Supports time-based role assignments via `expires_at` (API-level; not yet exposed in the UI)
 
 ## Future Enhancements
 
@@ -231,12 +268,10 @@ Potential improvements for the role management system:
 2. **Role Templates**: Create roles from pre-defined templates
 3. **Permission Categories**: Group permissions by resource type
 4. **Audit Log**: Track all changes to roles and assignments
-5. **Role Hierarchy**: Support parent-child role relationships
-6. **Expiring Assignments**: UI for setting expiration dates on role assignments
-7. **Role Comparison**: Compare permissions between roles
-8. **Import/Export**: Backup and restore role configurations
-9. **Activity Dashboard**: Visualize role usage and permission distribution
-10. **Notifications**: Alert users when their role changes
+5. **Role Comparison**: Compare permissions between roles
+6. **Import/Export**: Backup and restore role configurations
+7. **Activity Dashboard**: Visualize role usage and permission distribution
+8. **Notifications**: Alert users when their role changes
 
 ## Troubleshooting
 

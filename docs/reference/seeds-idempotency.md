@@ -149,15 +149,19 @@ Multiple times without errors! All seeds are now idempotent.
 
 ## Seed Execution Order
 
-The seeds run in this order (defined in `priv/repo/seeds/seeds.exs`):
+The actual execution order is defined by the `ecto.setup` alias in `mix.exs`:
 
-1. Vocabularies
-2. Nodes
-3. Metadata Properties (`metadata_properties.exs`)
-4. Metadata Resource Classes (`metadata_resource_class.exs`)
-5. GLAM Collections (`glams.exs`)
-6. Authorization System (`authorization_seeds.ex`)
-7. Member Types & Admin User (`master.exs`)
-8. Librarian Accounts (`pustakawan.exs`)
+1. `ecto.create` / `ecto.migrate`
+2. `priv/repo/seeds/seeds.exs` — vocabularies, nodes
+3. `priv/repo/seeds/metadata_resource_class.exs` — resource classes
+4. `priv/repo/seeds/authorization_seeds_runner.exs` — RBAC permissions & roles
+5. `priv/repo/seeds/glam_metadata_seeds.exs` — GLAM metadata seed data
+6. `priv/repo/seeds/metadata_properties.exs` — metadata properties
+7. `priv/repo/seeds/master.exs` — member types & admin user
 
-All of them are now idempotent! ✅
+Notes on superseded seeds:
+
+- `priv/repo/seeds/glams.exs` is **not** part of `ecto.setup` — it was replaced by `glam_metadata_seeds.exs` plus the companion `glam_metadata_seed_inserts.sql`.
+- `priv/repo/seeds/pustakawan.exs` is likewise not part of the alias order anymore.
+
+All seeds are idempotent and safe to re-run via `mix ecto.reset`. ✅

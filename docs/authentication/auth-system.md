@@ -17,11 +17,36 @@ The authorization system provides:
 
 ### Core Modules
 
-- `VoileWeb.Auth.Authorization` - Core authorization logic
-- `VoileWeb.Auth.ControllerHelpers` - Helpers for Phoenix controllers
-- `VoileWeb.Auth.LiveHelpers` - Helpers for Phoenix LiveView
+- `VoileWeb.Auth.Authorization` - Core authorization logic (`can?/3`, `authorize!/3`, `authorize_any!/2`, …)
+- `VoileWeb.UserAuth` - Session plug and `on_mount` hooks (`current_scope`-based)
 - `VoileWeb.Auth.PermissionManager` - Manage roles and permissions
 - `VoileWeb.Plugs.Authorization` - Plug for controller-wide authorization
+
+!!! note "Legacy helpers"
+    `VoileWeb.Auth.ControllerHelpers` and parts of `VoileWeb.Auth.LiveHelpers`
+    read the old `assigns[:current_user]`, which is no longer assigned anywhere
+    — the application standard is `current_scope` (see below). They are legacy
+    code and should not be used in new work.
+
+### The `current_scope` Standard
+
+Since Phoenix 1.7-generated auth, the current user is carried in
+`conn.assigns.current_scope` / `socket.assigns.current_scope`
+(`VoileWeb.Auth.Authorization` is imported into controllers and LiveViews by
+`VoileWeb` — see `lib/voile_web.ex`):
+
+```elixir
+# In a controller or LiveView (helpers auto-imported)
+if can?(socket, "collections.update", scope: {:collection, id}) do
+  # ...
+end
+
+user = current_user(socket)   # reads assigns.current_scope.user
+```
+
+For raising authorization in LiveView, use the imported
+`authorize!/2,3` (LiveHelpers), which also reads `current_scope`; or call
+`VoileWeb.Auth.Authorization.authorize!/3` directly.
 
 ### Database Schema
 
@@ -73,12 +98,11 @@ end
 ```elixir
 defmodule VoileWeb.CollectionController do
   use VoileWeb, :controller
-  import VoileWeb.Auth.ControllerHelpers
 
   def edit(conn, %{"id" => id}) do
-    # Authorize or raise error
+    # Authorize or raise error (reads conn.assigns.current_scope)
     authorize!(conn, "collections.update", scope: {:collection, id})
-    
+
     # ... rest of action
   end
 
@@ -100,26 +124,26 @@ end
 ```elixir
 defmodule VoileWeb.CollectionLive.Show do
   use VoileWeb, :live_view
-  import VoileWeb.Auth.LiveHelpers
 
   def mount(%{"id" => id}, _session, socket) do
-    # Authorize on mount
-    socket = authorize!(socket, "collections.read", scope: {:collection, id})
-    
-    # Assign permissions for template use
-    socket = assign_permissions(socket, id)
-    
+    # Authorize on mount (reads socket.assigns.current_scope)
+    authorize!(socket, "collections.read", scope: {:collection, id})
+
     {:ok, socket}
   end
 
   def handle_event("delete", _params, socket) do
-    case authorize(socket, "collections.delete", scope: {:collection, @collection.id}) do
-      {:ok, socket} ->
+    case VoileWeb.Auth.Authorization.can?(
+           socket.assigns.current_scope.user,
+           "collections.delete",
+           scope: {:collection, socket.assigns.collection.id}
+         ) do
+      true ->
         # ... perform deletion
         {:noreply, socket}
-      
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, reason)}
+
+      false ->
+        {:noreply, put_flash(socket, :error, "You do not have permission")}
     end
   end
 end
@@ -131,13 +155,6 @@ end
 <%= if can?(@socket, "collections.update", scope: {:collection, @collection.id}) do %>
   <.button navigate={~p"/collections/#{@collection.id}/edit"}>
     Edit Collection
-  </.button>
-<% end %>
-
-<!-- Or using pre-assigned permissions -->
-<%= if @permissions.can_delete do %>
-  <.button phx-click="delete" data-confirm="Are you sure?">
-    Delete Collection
   </.button>
 <% end %>
 ```
@@ -177,6 +194,17 @@ Permissions follow the format: `resource.action`
 - `system.settings` - Manage system settings
 - `system.audit` - View audit logs
 - `system.backup` - Perform system backups
+
+### Other Seeded Permissions
+The seed pipeline (`PermissionManager.seed_default_permissions/0`) also seeds:
+`transfer_requests.create/read/update/delete/review`, the full
+`circulation.*` set (`checkout`, `return`, `renew`, `view_transactions`,
+`manage_reservations`, `manage_fines`, `view_history`), `members.lookup`,
+and `roles.create/update/delete`. Two additional permission names —
+`roles.read` and `metadata.delete` — are referenced by the `super_admin` role
+definition but are not created by the permission seeder; those grants only
+attach if the permissions already exist in the database. See the
+[RBAC Guide](rbac-guide.md) for the full inventory.
 
 ## Permission Scopes
 
@@ -229,6 +257,42 @@ Read-only access:
 - Read collections
 - Read items
 - Export items
+
+Four GLAM curator roles also exist — `librarian`, `archivist`,
+`gallery_curator`, and `museum_curator` — see the
+[GLAM RBAC guide](rbac-complete-guide.md).
+
+## Account Suspension
+
+Manual suspension is enforced on every access path:
+
+- **At login** — `VoileWeb.UserAuth.log_in_user/3` rejects suspended users with
+  the suspension reason before creating a session. The Google OAuth and PAuS
+  SSO callbacks perform the same check before session creation.
+- **Per request** — the `fetch_current_scope_for_user` plug logs suspended
+  users out mid-session and flashes the reason.
+- **Per LiveView mount** — `mount_current_scope/2` denies suspended users a
+  scope, disconnecting their socket access.
+
+## SSO Login Paths
+
+In addition to password login, the `/login` page offers:
+
+- **Google OAuth** — `/auth/google`, always available when configured
+- **PAuS ID (Universitas Padjadjaran SSO)** — `/auth/paus`, shown only when the
+  `sso_paus_enabled` system setting is enabled
+
+Both flows provision users automatically and are subject to the suspension
+check. Details: [SSO Login](sso.md).
+
+## Login IP Capture
+
+`log_in_user/3` records the client IP in `last_login_ip` at every login
+(introduced in 0.1.54). Behind a reverse proxy, the real client IP is taken
+from `X-Forwarded-For` (or the RFC 7239 `Forwarded` header) only when the
+immediate peer is a configured trusted proxy range (Docker bridge, private
+networks, localhost); forwarded headers from untrusted sources are ignored,
+and both IPv4 and IPv6 are handled.
 
 ## Collection-Level Permissions
 
@@ -382,7 +446,7 @@ defmodule MyAppWeb.MyControllerTest do
   end
   
   test "authorized user can view collection", %{user: user} do
-    conn = build_conn() |> assign(:current_user, user)
+    conn = build_conn() |> assign(:current_scope, Voile.Schema.Accounts.Scope.for_user(user))
     # ... test
   end
 end

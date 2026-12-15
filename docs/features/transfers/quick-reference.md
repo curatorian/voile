@@ -4,8 +4,8 @@
 
 | Action | URL | Permission Required |
 |--------|-----|---------------------|
-| View all transfers | `/manage/transfers` | `transfer_requests.read` |
-| View transfer detail | `/manage/transfers/:id` | `transfer_requests.read` |
+| View all transfers | `/manage/catalog/transfers` | `transfer_requests.read` |
+| View transfer detail | `/manage/catalog/transfers/:id` | `transfer_requests.read` |
 | Create transfer | Click "Transfer Location" on item card | `transfer_requests.create` |
 
 ## 👥 User Roles
@@ -17,7 +17,7 @@
 - Can delete your own pending requests
 
 ### As a Reviewer (Target Node Librarian)
-- Check `/manage/transfers` for pending requests
+- Check `/manage/catalog/transfers` for pending requests
 - See requests filtered for your node by default
 - Review details and approve/deny
 - Add notes explaining your decision
@@ -55,7 +55,7 @@ transfer_requests.review  → Can approve/deny transfers
 4. Write reason → Submit
 
 ### Review a Transfer
-1. Go to `/manage/transfers`
+1. Go to `/manage/catalog/transfers`
 2. Click on pending request
 3. Review details
 4. Add notes (optional)
@@ -67,7 +67,7 @@ transfer_requests.review  → Can approve/deny transfers
 - Search by item, node, or status
 
 ### Cancel Your Request
-1. Go to `/manage/transfers`
+1. Go to `/manage/catalog/transfers`
 2. Find your pending request
 3. Click "Delete"
 4. Confirm deletion
@@ -122,4 +122,6 @@ transfer_requests.review  → Can approve/deny transfers
 ## 📞 Need Help?
 
 See full documentation:
- 
+
+- [Location Guide](location-guide.md) — complete transfer location management guide
+- [Flow Diagrams](flow-diagrams.md) — visual diagrams of transfer workflows

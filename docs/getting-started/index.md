@@ -9,7 +9,10 @@ Before you begin, make sure you have the following installed:
 - **Elixir** `v1.18.0` or later
 - **Erlang/OTP** `27.1` or later
 - **PostgreSQL** `14` or newer
-- **Node.js** (for asset compilation)
+
+!!! note
+    No Node.js is required — frontend assets are compiled with Mix-managed
+    `esbuild` and `tailwind` (installed automatically by `mix assets.setup`).
 
 ## Setup Guides
 
@@ -40,31 +43,39 @@ For the fastest setup, run these commands:
 git clone https://github.com/curatorian/voile.git
 cd voile
 
-# Install dependencies
-mix deps.get
-
-# Setup database (creates, migrates, and seeds)
-mix ecto.setup
-
-# Install Node.js dependencies and build assets
-mix assets.setup
-mix assets.build
+# Full setup: dependencies, database (create + migrate + seed), assets,
+# and Swagger spec generation
+mix setup
 
 # Start the Phoenix server
 mix phx.server
 ```
 
+`mix setup` runs the complete seed pipeline (`mix ecto.setup` — permissions,
+roles, metadata, and master data) and also generates
+`priv/static/swagger.json` via `phx.swagger.generate` for the API docs UI
+(available at `/api/swagger` in development).
+
 Then visit [`http://localhost:4000`](http://localhost:4000) in your browser.
 
-## Default Login Credentials
+## Logging In
 
-After running seeds, you can log in with:
+After seeding, you can log in with:
 
 - **Email**: `admin@voile.id`
 - **Password**: `super_long_password`
 
+A second seeded account, `reviewer@voile.id` (same password), also has the
+`super_admin` role.
+
 !!! warning
     **Change the default password immediately** after your first login!
+
+!!! note
+    The login page can also offer single sign-on: **Google** OAuth and
+    **PAuS ID** (Universitas Padjadjaran SSO). The PAuS button appears only
+    when the `sso_paus_enabled` system setting is enabled — see
+    [SSO Login](../authentication/sso.md).
 
 ## Next Steps
 

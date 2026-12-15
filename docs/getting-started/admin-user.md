@@ -1,17 +1,19 @@
 # Admin User Setup - Quick Reference
 
-## Default Admin User
+## Default Admin Users
 
-After running `mix ecto.reset`, you'll have a default admin user:
+After running `mix ecto.setup` (or `mix ecto.reset`), the seed pipeline creates
+two administrator accounts:
 
 ### Login Credentials
 - **Email**: `admin@voile.id`
 - **Username**: `admin`
 - **Password**: `super_long_password`
-
-### Assigned Permissions
-- **Role**: `super_admin` (27 permissions)
 - **Member Type**: `Administrator`
+- **Role**: `super_admin` (41 permissions)
+
+A second account, `reviewer@voile.id` (same password), is also created with the
+`super_admin` role.
 
 ## ⚠️ Security Warning
 
@@ -21,18 +23,22 @@ The default password is for development purposes only and should NEVER be used i
 
 ## What Happens During Seeding
 
-1. **Permissions Created** (27 total)
-   - Collections, Items, Metadata, Users, Roles, System
+Seeds run through the `ecto.setup` Mix alias — authorization seeds run before
+the master seeds (see [Seeds Setup](seeds-setup.md)):
 
-2. **Roles Created** (5 total)
-   - super_admin, admin, editor, contributor, viewer
+1. **Permissions Created** (39 seeded via `PermissionManager.seed_default_permissions/0`)
+   - Collections, Items, Metadata, Users, Roles, System, Circulation, Members
+
+2. **Roles Created** (9 total via `PermissionManager.seed_default_roles/0`)
+   - super_admin, admin, editor, contributor, viewer,
+     librarian, archivist, gallery_curator, museum_curator
 
 3. **Member Types Created** (6 total)
    - Administrator, Staff, Member (Org), Member (Verified), Member (Affirmation), Guest
 
-4. **Admin User Created**
-   - Email: admin@voile.id
-   - Automatically assigned super_admin role
+4. **Admin Users Created** (`priv/repo/seeds/master.exs`)
+   - `admin@voile.id` and `reviewer@voile.id`
+   - Both automatically assigned the `super_admin` role
    - Member type: Administrator
 
 ## Verify Setup
@@ -71,7 +77,10 @@ If you see this message:
 ⚠️  super_admin role not found. Please run authorization seeds first.
 ```
 
-**Solution**: The authorization seeds must run BEFORE master.exs. This is already configured in seeds.exs.
+**Solution**: The authorization seeds must run BEFORE `master.exs`. This is
+already configured in the `ecto.setup` alias in `mix.exs` — the runner script
+(`authorization_seeds_runner.exs`) executes three steps before `master.exs`.
+Running the alias again fixes it.
 
 ### Role already assigned
 
@@ -111,7 +120,14 @@ super_admin = Repo.get_by(Role, name: "super_admin")
 
 ## Related Files
 
-- Main seeds: `priv/repo/seeds/seeds.exs`
-- Master seeds: `priv/repo/seeds/master.exs`
-- Authorization seeds: `priv/repo/seeds/authorization_seeds.ex`
-- Full documentation: `scripts/guide/SEEDS_SETUP.md`
+All seed scripts live under `priv/repo/seeds/`:
+
+- `seeds.exs` — vocabularies and system settings
+- `metadata_resource_class.exs` — metadata resource classes
+- `authorization_seeds_runner.exs` — runs `Voile.Repo.Seeds.AuthorizationSeeds.run/0`
+- `glam_metadata_seeds.exs` — GLAM metadata standards
+- `metadata_properties.exs` — metadata properties
+- `master.exs` — member types, admin users, locations
+
+The full pipeline is wired into the `ecto.setup` alias in `mix.exs` — see
+[Seeds Setup](seeds-setup.md).

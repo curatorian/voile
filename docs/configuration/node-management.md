@@ -83,13 +83,43 @@ Updated `Voile.Schema.System.Node` changeset to include:
 - `:description` (optional)
 
 ### Routes
+The route is defined in `lib/voile_web/router.ex` inside the authenticated
+staff scope (`/manage` dashboard scope), nested under `/settings`:
+
 ```elixir
-live "/manage/settings/nodes", Dashboard.Settings.SystemNodeLive, :index
+scope "/settings" do
+  ...
+  live "/nodes", Dashboard.Settings.SystemNodeLive, :index
+  live "/nodes/rules", Dashboard.Settings.SystemNodeRulesLive, :index
+  ...
+end
 ```
 
+Which resolves to the full paths `/manage/settings/nodes` and
+`/manage/settings/nodes/rules`.
+
 ### Authorization
-- Requires `"system.settings"` permission
-- Integrated with existing auth system
+- The `/manage` scope requires an authenticated, verified staff user
+  (`require_authenticated_and_verified_staff_user` on_mount hook).
+- The LiveView additionally requires the `"system.settings"` permission
+  (`authorize!/2` in `mount/3`).
+
+### Super-Admin Guard (since v0.1.32)
+Only super admins (`VoileWeb.Auth.Authorization.is_super_admin?/1`) can modify
+nodes:
+
+- The **Add node** button, the per-node **Edit**/**Delete** actions, and the
+  **Configure rules** button are rendered only for super admins
+  (`system_node_live.ex`).
+- Non-super-admins can still view the node grid and statistics, but every
+  mutating control is hidden.
+
+### Loan Rules Link
+The header of this page links to the **Loan Rules** sub-page
+(`/manage/settings/nodes/rules`, `Dashboard.Settings.SystemNodeRulesLive`)
+via the "Configure rules" button, where super admins can configure
+branch-specific lending rules. See
+[Node Loan Rules](node-loan-rules.md).
 
 ## UI/UX Design
 

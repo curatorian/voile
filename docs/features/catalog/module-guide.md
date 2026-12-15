@@ -155,7 +155,7 @@ VoileWeb.Dashboard.Catalog
 - **Multi-step Form:**
   - Step 1: Basic Information (title, description, type)
   - Step 2: Metadata Fields (dynamic based on resource class)
-  - Step 3: Additional Settings (creator, node, visibility)
+  - Step 3: Additional Settings (creator, node, access_level)
 - Form validation at each step
 - Dynamic field generation based on resource template
 - Creator search functionality
@@ -320,10 +320,18 @@ VoileWeb.Dashboard.Catalog
 ```elixir
 # Catalog Overview
 GET  /manage/catalog                          # Dashboard.Catalog.Index
+GET  /manage/catalog/labels                   # ItemLive.Labels (label printing)
 
 # Collections
 GET  /manage/catalog/collections              # CollectionLive.Index :index
 GET  /manage/catalog/collections/new          # CollectionLive.Index :new
+GET  /manage/catalog/collections/search       # CollectionLive.Index :search_collection
+GET  /manage/catalog/collections/add-item/:collection_id  # CollectionLive.Index :add_item_to_collection
+GET  /manage/catalog/collections/import       # CollectionLive.ImportExport :import (unified Import & Export)
+GET  /manage/catalog/collections/review       # CollectionLive.Review :index
+GET  /manage/catalog/collections/review/:id   # CollectionLive.Review :review
+GET  /manage/catalog/collections/submitted    # CollectionLive.Submitted :index
+GET  /manage/catalog/collections/submitted/:id # CollectionLive.Submitted :edit
 GET  /manage/catalog/collections/:id/edit    # CollectionLive.Index :edit
 GET  /manage/catalog/collections/:id          # CollectionLive.Show :show
 GET  /manage/catalog/collections/:id/show/edit         # CollectionLive.Show :edit
@@ -335,58 +343,95 @@ GET  /manage/catalog/items/new                # ItemLive.Index :new
 GET  /manage/catalog/items/:id/edit           # ItemLive.Index :edit
 GET  /manage/catalog/items/:id                # ItemLive.Show :show
 GET  /manage/catalog/items/:id/show/edit      # ItemLive.Show :edit
+
+# Attachments
+GET  /manage/catalog/attachments              # Attachment.Index :index
+GET  /manage/catalog/attachments/:id/access   # Attachment.Index :manage_access
+
+# Asset vault
+GET  /manage/catalog/asset-vault              # AssetVault.Index :index
+
+# Transfer requests
+GET  /manage/catalog/transfers                # TransferRequestLive.Index :index
+GET  /manage/catalog/transfers/:id            # TransferRequestLive.Show :show
 ```
 
 ## Database Schema
+
+The blocks below are regenerated from the actual Ecto schemas (`lib/voile/schema/catalog/collection.ex`, `lib/voile/schema/catalog/item.ex`).
 
 ### Collections
 
 ```elixir
 schema "collections" do
+  field :collection_code, :string
   field :title, :string
-  field :description, :text
-  field :visibility, :string           # public, private, restricted
-  field :is_published, :boolean
-  field :published_at, :utc_datetime
-  
-  belongs_to :resource_class, ResourceClass
-  belongs_to :resource_template, ResourceTemplate
-  belongs_to :mst_creator, Creator
-  belongs_to :node, Node
+  field :description, :string
+  field :thumbnail, :string
+  field :status, :string            # draft | pending | published | archived
+  field :access_level, :string      # public | private | restricted
+  field :collection_type, :string
+  field :sort_order, :integer
+  field :old_biblio_id, :integer    # legacy biblio import reference
+
   belongs_to :parent, Collection
-  
+  belongs_to :resource_class, ResourceClass   # foreign key type_id
+  belongs_to :resource_template, ResourceTemplate  # foreign key template_id
+  belongs_to :mst_creator, Creator             # foreign key creator_id
+  belongs_to :node, Node                       # foreign key unit_id
+  belongs_to :created_by, User                 # foreign key created_by_id
+  belongs_to :updated_by, User                 # foreign key updated_by_id
+
   has_many :collection_fields, CollectionField
   has_many :items, Item
   has_many :children, Collection, foreign_key: :parent_id
-  
+  has_many :attachments, Attachment
+  has_many :collection_permissions, CollectionPermission
+
   timestamps()
 end
 ```
+
+!!! warning "No legacy publishing fields"
+    There are **no** `visibility`, `is_published`, or `published_at` fields. Use `access_level` (`public | private | restricted`) for visibility and `status` (`draft | pending | published | archived`) for publication state.
 
 ### Items
 
 ```elixir
 schema "items" do
-  field :item_code, :string            # Unique identifier
-  field :barcode, :string
-  field :call_number, :string
-  field :copy_number, :integer
-  field :volume, :string
-  field :edition, :string
-  field :isbn, :string
-  field :status, :string               # available, checked_out, lost, damaged
-  field :location, :string
-  field :notes, :text
-  
+  field :item_code, :string         # Unique identifier
+  field :inventory_code, :string    # Unique inventory number
+  field :barcode, :string           # Unique barcode
+  field :location, :string          # Free-text shelf/location
+  field :status, :string            # active | inactive | lost | damaged | discarded
+  field :condition, :string         # excellent | good | fair | poor | damaged
+  field :availability, :string      # separate circulation-availability enum
+  field :price, :decimal
+  field :acquisition_date, :date
+  field :last_inventory_date, :date
+  field :last_circulated, :utc_datetime
+  field :rfid_tag, :string
+  field :legacy_item_code, :string  # legacy system import reference
+
   belongs_to :collection, Collection
-  belongs_to :node, Node
-  
-  has_many :transactions, Transaction
-  has_many :reservations, Reservation
-  
+  belongs_to :node, Node                       # foreign key unit_id
+  belongs_to :item_location, Location          # master location record
+  belongs_to :created_by, User
+  belongs_to :updated_by, User
+
+  has_many :attachments, Attachment
+  has_many :item_field_values, ItemFieldValue
+
   timestamps()
 end
 ```
+
+`status` and `availability` are **two independent enums**:
+
+- `@statuses` — `active | inactive | lost | damaged | discarded` (physical/lifecycle state)
+- `@availabilities` — `available | loaned | reserved | reference_only | non_circulating | maintenance | conservation | in_processing | exhibition | restricted | in_transit | missing | quarantine` (circulation state; defaults to `in_processing` when not supplied)
+
+Circulation flips `availability` (`available` ⇄ `loaned`) and stamps `last_circulated`; it requires `status == "active"` and `availability == "available"` for checkout.
 
 ## Business Logic
 
@@ -403,15 +448,15 @@ end
    - Tree depth is limited for performance (default: 50)
    - Children inherit certain properties from parents
 
-3. **Visibility:**
-   - Public: Visible to all users
-   - Private: Visible only to staff
-   - Restricted: Requires specific permissions
+3. **Access Level:**
+    - Public: Visible to all users
+    - Private: Visible only to staff
+    - Restricted: Requires specific permissions
 
 4. **Publishing:**
-   - Collections can be draft or published
-   - Published timestamp tracks when made public
-   - Unpublishing removes from public catalog
+    - Collections move through `draft`, `pending`, `published`, and `archived` statuses
+    - Only `published` collections appear in the public catalog (and are exposed to OAI-PMH)
+    - Member-submitted collections enter the `pending` queue and are reviewed at `/review`
 
 ### Item Management
 
@@ -499,7 +544,7 @@ end
 
 ## Security Considerations
 
-- Collection visibility controls access
+- Collection access_level controls access
 - Item availability prevents unauthorized checkouts
 - Permissions required for create/edit/delete operations
 - Node-based access control for multi-tenant setups

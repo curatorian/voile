@@ -1,38 +1,53 @@
-# Fine Calculation - Holiday Skip Feature
+# Fine Calculation — Holiday-Aware Overdue Fines
 
 ## Overview
 
-The fine calculation system now supports two modes:
+The fine system supports two counting modes, and since v0.1.x the choice is **automatic** based on the library's calendar configuration:
 
-1. **Business Days Mode** (default): Excludes holidays and weekends from fine calculations
-2. **All Days Mode**: Counts ALL calendar days including holidays and weekends
+1. **Business days mode** — excludes the node's holidays and weekly non-business days from overdue counting.
+2. **All days mode** — counts every calendar day, including holidays and weekends.
 
-This allows libraries to choose their fine policy based on their rules.
+The mode is decided automatically: `Voile.Schema.Library.Circulation.should_skip_holidays_in_fines?/1` checks whether **any** holidays or weekly schedules are configured for the item's node. If none are configured, the library is assumed to be open every day and **all calendar days are counted**; otherwise only business days are counted.
+
+```elixir
+Circulation.should_skip_holidays_in_fines?(unit_id \\ nil)
+# true  → count all calendar days (no holidays/schedules configured)
+# false → count business days only (holidays/schedules exist)
+
+# Internal helpers
+Circulation.has_any_holidays_configured?(unit_id \\ nil)     # active entries with schedule_type == "holiday"
+Circulation.has_weekly_schedule_configured?(unit_id \\ nil)  # active entries with schedule_type == "schedule"
+```
+
+Configuration lives in the holidays table (`lib_holidays`):
+
+- **Holidays & weekly schedule UI:** `/manage/settings/holidays` (with a bulk importer at `/manage/settings/holidays/import`).
+- **Node loan-rule overrides:** `/manage/settings/nodes/rules` — a node applies its own `max_days`, `fine_per_day`, `max_fine`, etc. only when `override_loan_rules` is enabled for that node.
 
 ## How It Works
 
-### Transaction Schema Functions
+### Transaction schema functions
 
 Three functions are available in `Voile.Schema.Library.Transaction`:
 
 ```elixir
-# 1. Business days only (excludes holidays/weekends) - DEFAULT
+# 1. Business days only (excludes holidays/non-business days)
 Transaction.days_overdue(transaction)
-# Returns: 7 (if 7 business days late)
+# Returns: 7 (if 7 business days late) — scoped to the transaction's unit_id
 
 # 2. All calendar days (includes everything)
 Transaction.calendar_days_overdue(transaction)
-# Returns: 10 (if 10 total days late, including 3 weekend/holiday days)
+# Returns: 10 (if 10 total days late)
 
 # 3. Flexible calculation with flag
 Transaction.calculate_days_overdue(transaction, skip_holidays)
-# When skip_holidays = false: returns business days (7)
-# When skip_holidays = true: returns all days (10)
+# skip_holidays = false (default): business days
+# skip_holidays = true:            all calendar days
 ```
 
-### Circulation Context Functions
+`days_overdue/1` uses `LibHoliday.business_days_between/3` with the transaction's `unit_id`, so the same holiday calendar that drives due dates also drives overdue counting. These two sections (`days_overdue`, `calendar_days_overdue`) are accurate as documented — `days_overdue` counts business days for the item's node, `calendar_days_overdue` counts `Date.diff(today, due_date)` unconditionally.
 
-Helper functions in `Voile.Schema.Library.Circulation`:
+### Circulation context functions
 
 ```elixir
 alias Voile.Schema.Library.Circulation
@@ -44,138 +59,91 @@ days = Circulation.calculate_days_for_fine(transaction, skip_holidays: true)
 
 # Calculate fine amount with option
 amount = Circulation.calculate_fine_amount(transaction, member_type, skip_holidays: true)
-# Calculates fine using all calendar days
 ```
 
-## Usage Examples
+## Rate Resolution: LoanRuleResolver
 
-### Example 1: Return Item with Holiday-Aware Fines (DEFAULT)
+The per-day rate and cap used at **return time** come from `Voile.Schema.Library.LoanRuleResolver.resolve_rules(node, member_type)`:
 
 ```elixir
-# This will count only business days (excludes weekends/holidays)
+rules = LoanRuleResolver.resolve_rules(node, member_type)
+# 1. node rules, only if node.override_loan_rules == true
+# 2. otherwise member-type rules
+# 3. otherwise system defaults (fine_per_day 5000, max_fine 100000, IDR)
+```
+
+Fallback rate: when `fine_per_day` is `nil` or `0`, the effective daily rate is **1000 currency units per day** (`Decimal.new("1000")` in `calculate_fine_amount/3` and in the member-type normalization). A `max_fine` of `nil` or `0` means **no cap** — the full `days_overdue × fine_per_day` amount applies; any positive `max_fine` caps the fine (`Decimal.min/2`).
+
+## Invocation: `return_item/3`
+
+The entry point takes exactly **three** arguments; all options go inside the attrs map:
+
+```elixir
+Circulation.return_item(transaction_id, librarian_id, attrs \\ %{})
+```
+
+- `attrs[:skip_holidays]` — `true` forces all-days counting, `false` forces business-day counting. **Omitted**: the automatic mode from `should_skip_holidays_in_fines?/1` decides.
+- `attrs[:node]` / `attrs[:node_id]` — for node-aware rule resolution; otherwise the item's node is used.
+
+```elixir
+# Automatic holiday mode (recommended)
 {:ok, transaction} = Circulation.return_item(transaction_id, librarian_id, %{})
+
+# Force all-calendar-day counting
+{:ok, transaction} = Circulation.return_item(transaction_id, librarian_id, %{skip_holidays: true})
+
+# Force business-day counting (holidays excluded)
+{:ok, transaction} = Circulation.return_item(transaction_id, librarian_id, %{skip_holidays: false})
 ```
 
-### Example 2: Return Item Counting ALL Days
-
-```elixir
-# This will count ALL calendar days including holidays and weekends
-{:ok, transaction} = Circulation.return_item(
-  transaction_id,
-  librarian_id,
-  %{},
-  skip_holidays: true
-)
-```
-
-### Example 3: Calculate Fine Preview
-
-```elixir
-# Preview fine with business days (default)
-business_days = Circulation.calculate_days_for_fine(transaction)
-business_fine = Circulation.calculate_fine_amount(transaction, member_type)
-# business_days = 7, business_fine = Rp 35,000 (7 × 5,000)
-
-# Preview fine with all calendar days
-all_days = Circulation.calculate_days_for_fine(transaction, skip_holidays: true)
-all_fine = Circulation.calculate_fine_amount(transaction, member_type, skip_holidays: true)
-# all_days = 10, all_fine = Rp 50,000 (10 × 5,000)
-```
-
-## Integration with System Configuration
-
-You can create a system configuration setting (e.g., in a settings table):
-
-```elixir
-defmodule Voile.Schema.System.LibrarySettings do
-  schema "library_settings" do
-    field :skip_holidays_in_fines, :boolean, default: false
-    # ... other settings
-  end
-end
-```
-
-Then use it when processing returns:
-
-```elixir
-# In your LiveView or controller
-def handle_event("return_item", %{"transaction_id" => id}, socket) do
-  settings = LibrarySettings.get_settings()
-
-  case Circulation.return_item(
-    id,
-    socket.assigns.current_user.id,
-    %{},
-    skip_holidays: settings.skip_holidays_in_fines
-  ) do
-    {:ok, transaction} ->
-      # Success
-    {:error, reason} ->
-      # Error
-  end
-end
-```
+!!! warning "Arity"
+    `return_item/4` (a fourth, separate `skip_holidays` argument) does **not** exist. The old keyword form `return_item(id, librarian_id, %{}, skip_holidays: true)` raises an error. `skip_holidays` belongs **inside** the attrs map.
 
 ## Fine Description
 
-The system automatically includes information about the calculation method in the fine description:
+The created fine's `description` records which mode was used:
 
-- **Business Days Mode**: "Late return fine - 7 business days overdue at Rp 5,000/day (holidays excluded)"
-- **All Days Mode**: "Late return fine - 10 calendar days overdue at Rp 5,000/day (all days counted)"
+- **Business days mode:** `"Late return fine - 7 business days overdue at 5000/day (holidays excluded)"`
+- **All days mode:** `"Late return fine - 10 calendar days overdue at 1000/day (all days counted)"`
+
+The rate shown is the resolved `fine_per_day` from `LoanRuleResolver`.
 
 ## Scenario Example
 
-**Scenario**: A book was due on Monday, October 1, 2025. It's returned on Monday, October 15, 2025.
+**Scenario:** a book was due on Monday, October 1, 2025 and is returned on Monday, October 15, 2025. The node has two holidays plus weekends configured as non-business days.
 
-**Calendar Days**: 14 days
-**Business Days** (assuming weekends + 2 holidays): 10 days
+- **Calendar days:** 14
+- **Business days:** 10
 
-**Fine Calculation**:
+| Mode | Calculation | Fine |
+|------|-------------|------|
+| `skip_holidays: false` (auto, holidays configured) | 10 × fine_per_day | e.g. Rp 50,000 at 5,000/day |
+| `skip_holidays: true` | 14 × fine_per_day | e.g. Rp 70,000 at 5,000/day |
 
-- With `skip_holidays: false` → 10 business days × Rp 5,000 = **Rp 50,000**
-- With `skip_holidays: true` → 14 calendar days × Rp 5,000 = **Rp 70,000**
-
-## Configuration UI Example
-
-In your settings page (`/manage/settings/circulation`), you could add:
-
-```heex
-<.input
-  field={@form[:skip_holidays_in_fines]}
-  type="checkbox"
-  label="Count ALL days for fines (including holidays and weekends)"
-  help="When enabled, fines will be calculated for every single day, regardless of library holidays or weekends. When disabled, only business days are counted."
-/>
-```
+If the node has **no** holiday/schedule entries at all, the automatic mode counts all 14 calendar days without needing an explicit flag.
 
 ## Testing
 
-You can test both modes:
-
 ```elixir
-# In IEx or tests
 alias Voile.Schema.Library.{Transaction, Circulation}
 alias Voile.Schema.Master.MemberType
 
-# Get or create a test transaction that's overdue
 transaction = Repo.get(Transaction, transaction_id)
 member_type = Repo.get(MemberType, member_type_id)
 
-# Test business days mode
+# Check the automatic mode for a node
+Circulation.should_skip_holidays_in_fines?(unit_id)
+# → true when that node has no active holidays or weekly schedules
+
+# Business days mode
 business_days = Transaction.calculate_days_overdue(transaction, false)
-business_fine = Circulation.calculate_fine_amount(transaction, member_type, skip_holidays: false)
 
-# Test all days mode
+# All days mode
 all_days = Transaction.calculate_days_overdue(transaction, true)
-all_fine = Circulation.calculate_fine_amount(transaction, member_type, skip_holidays: true)
-
-IO.puts("Business days: #{business_days}, Fine: #{business_fine}")
-IO.puts("All days: #{all_days}, Fine: #{all_fine}")
 ```
 
 ## Notes
 
-- The default behavior (`skip_holidays: false`) maintains backward compatibility by using business days
-- The holiday calendar is managed through `/manage/settings/holidays`
-- Weekly schedules (which days are business days) are also configurable
-- The `max_fine` setting in member types is respected in both modes
+- Holidays are stored per node (`unit_id`) with system-wide entries as fallback (`unit_id: nil`); lookups are cached in ETS for 1 hour (`LibHoliday`).
+- The `max_fine` cap from `LoanRuleResolver.resolve_rules/2` is respected in both modes.
+- Fines are created automatically on return of overdue items (`fine_type: "overdue"`, `fine_status: "pending"`); payment handling is covered in the [Circulation Module Guide](module-guide.md#payment-and-waiver).

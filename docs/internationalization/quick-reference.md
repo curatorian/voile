@@ -88,6 +88,8 @@ mix gettext.extract --check-up-to-date
 - **Locale plug**: `lib/voile_web/plugs/locale.ex`
 - **Locale utilities**: `lib/voile_web/utils/locale.ex`
 - **Gettext backend**: `lib/voile_web/gettext.ex`
+- **Dashboard LiveView macro (auto locale hook)**: `lib/voile_web.ex` — `VoileWeb.live_view_dashboard/0` adds `on_mount: {VoileWeb.Live.Hooks.LocaleHook, :set_locale}` (hook in `lib/voile_web/live/hooks/locale_hook.ex`)
+- **Plugin Gettext backends**: `lib/voile/plugin/gettext.ex` — see [Plugin translations](i18n-guide.md#plugin-translations)
 
 ## Locale Utilities
 
@@ -96,8 +98,14 @@ mix gettext.extract --check-up-to-date
 VoileWeb.Utils.Locale.get_locale()
 # => "id" or "en"
 
-# Set locale
+# Set locale (also syncs plugin Gettext backends)
 VoileWeb.Utils.Locale.put_locale("en")
+
+# Get supported locales and default locale
+VoileWeb.Utils.Locale.supported_locales()
+# => ["id", "en"]
+VoileWeb.Utils.Locale.default_locale()
+# => "id"
 
 # Get locale name
 VoileWeb.Utils.Locale.locale_name("id")
@@ -106,6 +114,10 @@ VoileWeb.Utils.Locale.locale_name("id")
 # Get all locales
 VoileWeb.Utils.Locale.all_locales()
 # => [%{code: "id", name: "Bahasa Indonesia", flag: "🇮🇩"}, ...]
+
+# Plugin backends (registered on plugin activation)
+VoileWeb.Utils.Locale.plugin_gettext_backends()
+# => [VoileLockerLuggage.Gettext, ...]
 ```
 
 ## URL Examples

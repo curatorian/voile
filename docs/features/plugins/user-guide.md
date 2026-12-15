@@ -23,10 +23,18 @@ Plugins are optional add-ons that extend Voile's capabilities. They allow your i
 ## Accessing Plugin Management
 
 1. Log in to Voile with an admin account
-2. Navigate to **Settings → Plugins** 
+2. Open the **Plugins** section in the sidebar navigation
 3. Or go directly to: `/manage/plugins`
 
 You'll see a list of all available plugins with their current status.
+
+### Per-Plugin Sub-Navigation (0.1.50)
+
+Each active plugin contributes its own sub-navigation group under the
+**Plugins** sidebar section. Every entry returned by the plugin's `nav/0`
+callback appears as a submenu item linking into `/manage/plugins/:plugin_id/...`,
+alongside an automatic **Settings** entry. This lets staff jump straight to any
+page a plugin provides.
 
 ---
 
@@ -59,7 +67,7 @@ Each plugin displays a status badge indicating its current state:
 
 Once a plugin has been deployed to the system:
 
-1. Go to **Settings → Plugins**
+1. Go to the **Plugins** section (`/manage/plugins`)
 2. Find the plugin in the list
 3. Click **Install**
 4. Wait for installation to complete
@@ -108,7 +116,7 @@ Many plugins have configurable settings that you can adjust.
 
 ### Accessing Settings
 
-1. Go to **Settings → Plugins**
+1. Go to the **Plugins** section (`/manage/plugins`)
 2. Find the active plugin
 3. Click **Settings**
 
@@ -129,6 +137,16 @@ Many plugins have configurable settings that you can adjust.
 
 !!! tip "Sensitive Information"
     Settings marked as "sensitive" (like API keys) are stored securely. They won't be displayed in plain text after saving.
+
+---
+
+## Plugin Translations
+
+Since 0.1.52, plugin translations follow the **site language automatically**.
+When the site locale is switched (via the locale switcher in the topbar), every
+active plugin's Gettext backend is switched along with the core interface —
+no per-plugin configuration is needed. Untranslated strings fall back to the
+English msgid.
 
 ---
 
@@ -231,11 +249,11 @@ This depends on the specific plugin. Check the plugin's documentation or ask you
 
 | Action | Where | Result |
 |--------|-------|--------|
-| View all plugins | Settings → Plugins | See installed and available plugins |
+| View all plugins | Plugins section (`/manage/plugins`) | See installed and available plugins |
 | Activate | Click "Activate" button | Plugin becomes functional |
 | Deactivate | Click "Deactivate" button | Plugin stops but data is kept |
 | Configure | Click "Settings" button | Adjust plugin options |
-| View plugin pages | Sidebar or /manage/plugins/[name] | Access plugin features |
+| View plugin pages | Plugins sidebar sub-navigation or /manage/plugins/[name] | Access plugin features |
 
 ---
 

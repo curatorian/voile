@@ -58,4 +58,4 @@ new()
 
 The adapter will automatically refresh tokens when needed.
 
-See `GMAIL_API_SETUP.md` for detailed guide and troubleshooting.
+See [Gmail API Setup](gmail-api-setup.md) for the detailed guide and troubleshooting.

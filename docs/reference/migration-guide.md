@@ -9,6 +9,27 @@ The Voile migration system supports two data sources:
 1. **CSV Files** (default) - Import from exported CSV files
 2. **MySQL Database** - Import directly from SLiMS MySQL database
 
+## 🖥️ In-app Import & Export (recommended for most institutions)
+
+For routine data intake, the in-app pages are the paths most institutions actually use — no CLI, CSV preparation scripts, or direct database access required:
+
+### Collection Import & Export
+
+Open **`/manage/catalog/collections/import`** (`Dashboard.Catalog.CollectionLive.ImportExport`):
+
+- **18-column CSV** with headers: `title`, `description`, `thumbnail`, `collection_type`, `access_level`, `status`, `creator_name`, `resource_class`, `language`, `publisher`, `date_published`, `isbn`, `subject`, `location`, `condition`, `availability`, `total_items`, `legacy_item_code`, `metadata` (all declared in the module's `@csv_headers`).
+- **Upload → Preview → Done** flow: upload the CSV, review parsed rows and per-row errors before committing, then run the import.
+- **Per-node scoping**: rows are imported into the selected node, so multi-branch institutions can scope each file to a branch.
+- The `language`, `publisher`, `isbn`, and `subject` columns map onto collection fields via metadata properties.
+
+### Member Import & Export
+
+Open **`/manage/members/management/import`** (`Dashboard.Members.Management.ImportExport`) for member CSV import/export with the same upload-preview-commit pattern.
+
+### When to use `mix voile.migrate` instead
+
+The bulk `mix voile.migrate` task remains the right tool for the **one-time big migration** from an existing SLiMS database (hundreds of thousands of biblio/item/member rows, master data, and image downloads) — the in-app pages are not designed for that volume.
+
 ## 🚀 Quick Start
 
 ### CSV Migration (Default)
@@ -61,15 +82,25 @@ The Voile migration system supports two data sources:
 
 ### MySQL/MariaDB Migration
 
-1. **Configure database** in `config/dev.exs`:
+1. **Configure database** via environment variables — `config/dev.exs` reads `VOILE_MYSQL_*` env vars for the SLiMS source (never hardcode real passwords):
 
    ```elixir
    config :voile, :mysql_source,
-     hostname: "localhost",
-     port: 3306,                    # Default port for MySQL/MariaDB
-     username: "slims_user",
-     password: "slims_password",
-     database: "slims_database"
+     hostname: System.get_env("VOILE_MYSQL_HOSTNAME") || "localhost",
+     port: String.to_integer(System.get_env("VOILE_MYSQL_PORT") || "3306"),
+     username: System.get_env("VOILE_MYSQL_USERNAME") || "root",
+     password: System.get_env("VOILE_MYSQL_PASSWORD") || "",
+     database: System.get_env("VOILE_MYSQL_DATABASE") || "slims_gold"
+   ```
+
+   Set them e.g. in your shell or `.env`:
+
+   ```bash
+   export VOILE_MYSQL_HOSTNAME=localhost
+   export VOILE_MYSQL_PORT=3306
+   export VOILE_MYSQL_USERNAME=slims_user
+   export VOILE_MYSQL_PASSWORD=slims_password
+   export VOILE_MYSQL_DATABASE=slims_database
    ```
 
    **Note**: Both MySQL and MariaDB are fully supported using the same configuration.
@@ -162,16 +193,7 @@ No additional configuration needed. Just ensure CSV files are in the correct dir
 
 ### MySQL Configuration
 
-Add to your `config/dev.exs`:
-
-```elixir
-config :voile, :mysql_source,
-  hostname: "localhost",        # MySQL server hostname
-  port: 3306,                  # MySQL port (default: 3306)
-  username: "slims_user",      # MySQL username
-  password: "slims_password",  # MySQL password
-  database: "slims_database"   # SLiMS database name
-```
+`config/dev.exs` reads the SLiMS source credentials from `VOILE_MYSQL_*` environment variables (`VOILE_MYSQL_HOSTNAME`, `VOILE_MYSQL_PORT`, `VOILE_MYSQL_USERNAME`, `VOILE_MYSQL_PASSWORD`, `VOILE_MYSQL_DATABASE`). Provide them in your shell or environment file — no code changes needed. See the [MySQL/MariaDB Migration](#mysqlmariadb-migration) example above.
 
 ## 📊 Expected Data Formats
 

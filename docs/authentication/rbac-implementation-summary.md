@@ -1,5 +1,11 @@
 # RBAC Implementation Summary
 
+!!! note
+    **Historical implementation log (October 2025).** Current state is
+    documented in the RBAC guides — see the
+    [RBAC Guide](rbac-guide.md) and
+    [GLAM RBAC Complete Guide](rbac-complete-guide.md).
+
 ## Date: October 14, 2025
 
 ## Overview

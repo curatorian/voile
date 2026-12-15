@@ -54,6 +54,22 @@ export VOILE_EMAIL_QUEUE_MAX_RETRIES=3  # retry attempts
 
 **Default: 3 retries** - Emails will be attempted 4 times total (1 initial + 3 retries)
 
+### Queue size cap
+
+The queue holds at most **10,000 jobs**. When full, new emails are dropped and the `dropped`
+counter in `stats/0` increments. This cap is a compile-time setting
+(`config :voile, :email_queue_max_size`), not an environment variable.
+
+### Under the hood (`lib/voile/notifications/email_queue.ex`)
+
+- The `EmailQueue` is a GenServer; each email's send function runs in a supervised Task
+  (`Voile.TaskSupervisor`), so a slow or crashing send never blocks the queue.
+- A **30-second timeout** guards every send; a hanging send is treated as a failure and
+  retried.
+- Failed emails are re-enqueued after a **60-second** retry delay.
+- Retry budget comes from `VOILE_EMAIL_QUEUE_MAX_RETRIES`; inter-email pacing from
+  `VOILE_EMAIL_QUEUE_DELAY`. These are loaded in `config/config.exs`.
+
 ## Calculating Your Needs
 
 ### Example: 500 Active Borrowers
@@ -92,8 +108,9 @@ Voile.Notifications.EmailQueue.stats()
 #   sent: 150,
 #   failed: 2,
 #   retried: 5,
-#   queued: 0,
-#   queue_size: 10  # emails still in queue
+#   dropped: 0,
+#   queue_size: 10,   # emails still in queue
+#   paused: false
 # }
 ```
 
@@ -126,17 +143,16 @@ Higher priority emails are processed before lower priority ones.
 
 ## Logs
 
-The queue logs all activity. Check your application logs:
+The queue logs all activity. In production there is **no `/var/log/voile/error.log`** — Voile
+logs structured JSON to stdout (`LoggerJSON.Formatters.GoogleCloud`, see
+[Observability](../observability/index.md)), so read logs via `podman logs voile-app`, your
+log aggregator (e.g. OpenObserve), or `bin/voile remote`. Example output:
 
-```bash
-# View logs
-tail -f /var/log/voile/error.log
-
-# Example log output:
-[info] Email queue started with delay: 2000ms
-[info] Email queued: email_12345 (priority: normal, queue size: 15)
-[info] Processing email job: email_12345 (attempt 1/4)
-[info] Email sent successfully: email_12345
+```text
+Email queue started with delay: 2000ms
+Email queued: email_12345 (priority: normal, queue size: 15)
+Processing email job: email_12345 (attempt 1/4)
+Email sent successfully: email_12345
 ```
 
 ## Troubleshooting
@@ -159,7 +175,8 @@ tail -f /var/log/voile/error.log
 
 3. **Check application logs:**
    ```bash
-   tail -f /var/log/voile/error.log | grep -i email
+   podman logs voile-app 2>&1 | grep -i email
+   # or query the email entries in OpenObserve if log shipping is enabled
    ```
 
 ### Too Many Failed Emails
@@ -183,8 +200,8 @@ If `queue_size` keeps growing:
 
 2. **Check if processing is stuck:**
    ```bash
-   # Look for errors in logs
-   grep "Email job crashed" /var/log/voile/error.log
+   # Look for errors in the logs
+   podman logs voile-app 2>&1 | grep -i "email"
    ```
 
 3. **Restart the application** if queue is stuck

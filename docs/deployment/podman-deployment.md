@@ -1,297 +1,211 @@
-# Podman Deployment Guide for Voile
+# Podman Deployment Guide
 
-This guide covers deploying the Voile Phoenix application using Podman and podman-compose.
+This guide covers the container images VOILE ships and the details of running
+them with Podman. The everyday workflow is driven by the scripts in `scripts/`
+(see [Deployment Overview](index.md)); this page documents what those scripts
+do under the hood, which is useful when running Podman manually or
+troubleshooting.
 
 ## Prerequisites
 
-- Podman installed
-- podman-compose installed
-- Environment files configured
+- Podman installed (no podman-compose — it is not used by this repository)
+- A `.env.prod` file in the project root, copied from `.env.prod.example`
 
-## Environment Files
+## The Two Containerfiles
 
-You need to create environment files for your deployments:
+### `Containerfile` — production release
 
-### Development: `.env.dev`
+Multi-stage build:
 
-```bash
-# Database
-VOILE_POSTGRES_USER=voile
-VOILE_POSTGRES_PASSWORD=change_me
-VOILE_POSTGRES_DB=voile_dev
-VOILE_DATABASE_URL=ecto://voile:change_me@db/voile_dev
+1. **Builder stage** — `hexpm/elixir:1.19.1-erlang-27.3.4.3-debian-bookworm-20251103-slim`
+   (version args are overridable at build time):
+   - `MIX_ENV=prod`
+   - copies `mix.exs`/`mix.lock` and `config/` first for dependency layer caching
+   - `mix deps.get && mix deps.compile`
+   - fetches heroicons for the Tailwind build (`HEROICONS_TAG` build arg)
+   - `mix compile`, `mix assets.deploy`, `mix release`
 
-# Phoenix
-VOILE_SECRET_KEY=generate_with_mix_phx_gen_secret
-MIX_ENV=dev
-PORT=4000
-PHX_HOST=localhost
-```
+2. **Final stage** — `debian:bookworm-slim` runtime:
+   - installs `libstdc++6`, `openssl`, `libncurses5`, locales,
+     `ca-certificates`, `postgresql-client`
+   - copies the release from the builder into `/app` **and** the `scripts/`
+     directory
+   - creates a non-root `voile` user (UID/GID 1000) and chowns `/app`
+   - **command: `/app/bin/server`** (which starts the release with
+     `PHX_SERVER=true` semantics)
 
-### Production: `.env.prod.docker`
-
-```bash
-# Database
-VOILE_POSTGRES_USER=voile
-VOILE_POSTGRES_PASSWORD=secure_password_here
-VOILE_POSTGRES_DB=voile_prod
-DATABASE_URL=ecto://voile:secure_password_here@db/voile_prod
-
-# Phoenix
-SECRET_KEY_BASE=generate_with_mix_phx_gen_secret
-MIX_ENV=prod
-PORT=4000
-PHX_HOST=your-domain.com
-```
-
-## Generate Secret Key
-
-Generate a secret key for your Phoenix app:
+Build it the way the scripts do:
 
 ```bash
-mix phx.gen.secret
+podman build -t voile:latest -f Containerfile .
 ```
 
-Copy the output and use it for `VOILE_SECRET_KEY` (dev) or `SECRET_KEY_BASE` (prod).
+### `Containerfile.dev` — development
 
-## Development Deployment
+A `MIX_ENV=dev` image based on the same builder image, intended to be run with
+the source code **volume-mounted**. It exposes port 4000 and its command is
+`sh -c "mix deps.get && mix ecto.setup && mix phx.server"`.
 
-### 1. Start services
+!!! note
+
+    The dev image is a plain single-stage image for volume-mounted development;
+    it is not used by the deployment scripts.
+
+## Runtime Environment
+
+The app container is started with (from `scripts/deploy.sh` / `update_*.sh`):
 
 ```bash
-podman-compose up -d
+podman run -d \
+  --name voile-app \
+  --pod voile-pod \
+  --restart unless-stopped \
+  --env-file .env.prod \
+  -e PHX_SERVER=true \
+  -e DATABASE_HOST=localhost \
+  -e DATABASE_PORT=5432 \
+  -v /data/voile/uploads:/app/priv/static/uploads:Z \
+  -v /data/voile/uploads:/app/lib/voile-<version>/priv/static/uploads:Z \
+  -v /data/voile/images:/app/priv/static/images:Z \
+  -v /data/voile/sfx:/app/priv/static/sfx:Z \
+  voile:latest
 ```
 
-This will:
+Required environment variables (all can live in `.env.prod`):
 
-- Build the development image using `Dockerfile.dev`
-- Start PostgreSQL database
-- Mount your source code as a volume
-- Start Phoenix server with hot reloading
+| Variable | Purpose |
+|----------|---------|
+| `VOILE_DATABASE_URL` (or `DATABASE_URL`) | Database connection; required by `config/runtime.exs` in prod |
+| `VOILE_SECRET_KEY` | Signs/encrypts session cookies — generate with `mix phx.gen.secret` |
+| `PHX_HOST`, `PORT`, `PHX_SERVER` | Hostname and listener port (default 4000) |
+| `VOILE_POSTGRES_USER` / `VOILE_POSTGRES_PASSWORD` / `VOILE_POSTGRES_DB` | Used by the scripts when starting the PostgreSQL container |
+| `VOILE_TURNSTILE_SITE_KEY` / `VOILE_TURNSTILE_SECRET_KEY` | Required in prod (Cloudflare Turnstile) |
 
-### 2. View logs
+!!! note "Secret key variable name"
+
+    In `config/runtime.exs` (the prod block) the secret is read from
+    **`VOILE_SECRET_KEY`** — that is the primary and only variable the code
+    reads. The `raise` message text still mentions `SECRET_KEY_BASE` (and
+    `.env.prod.example` carries a `SECRET_KEY_BASE` line), but no code reads
+    it; set `VOILE_SECRET_KEY`.
+
+## Database Setup Through the Release
+
+Migrations (and database creation, seeds, imports) run inside the app
+container through the release, not via Mix on the host:
 
 ```bash
-# All services
-podman-compose logs -f
-
-# Just the web service
-podman-compose logs -f web
-
-# Just the database
-podman-compose logs -f db
+# inside the voile-app container
+/app/bin/voile eval 'Voile.Release.create_database()'
+/app/bin/voile eval 'Voile.Release.migrate()'
+/app/bin/voile eval 'Voile.Release.seed()'
+/app/bin/voile rpc   'Voile.Release.import_data()'
 ```
 
-### 3. Run commands inside the container
+`Voile.Release` (defined in `lib/voile/release.ex`) implements
+`create_database/0`, `migrate/0`, `seed/0`, `import_data/1`, and
+`rollback/2`, with retry/backoff so a database that is still starting up does
+not abort the deployment. The update scripts (`update_simple.sh`,
+`update_full.sh`) run `Voile.Release.migrate()` against the **new** image while
+the old container keeps serving traffic.
+
+## Version-Agnostic Release App Directory
+
+Since **v0.1.50**, all deploy/update/manage scripts resolve the release's
+actual app directory from the image instead of hardcoding
+`/app/lib/voile-<version>`:
 
 ```bash
-# Open a shell
-podman-compose exec web bash
-
-# Run migrations
-podman-compose exec web mix ecto.migrate
-
-# Run seeds
-podman-compose exec web mix run priv/repo/seeds.exs
-
-# Create database
-podman-compose exec web mix ecto.create
-
-# Reset database
-podman-compose exec web mix ecto.reset
+# resolve_app_lib_dir() — present in deploy.sh, update_*.sh, manage.sh
+podman run --rm --entrypoint sh "$img" -c 'ls -d /app/lib/voile-* | head -1'
 ```
 
-### 4. Stop services
+The resolved path (e.g. `/app/lib/voile-0.1.55`) is used for the uploads
+volume mount alongside `/app/priv/static/uploads`. If introspection fails, the
+scripts fall back to the version parsed from `mix.exs`.
+
+!!! tip "Why this matters for rollbacks"
+
+    A rollback image (e.g. `voile:backup-20241229-143025`) usually contains a
+    **different** Mix release version than the current build. Because the app
+    directory is resolved from whichever image is actually being started, the
+    static-file volume mounts keep working after a rollback instead of
+    pointing at a nonexistent `/app/lib/voile-<other-version>` path.
+
+## Running PostgreSQL Manually
+
+The scripts use PostgreSQL 15 with data on `/data/voile/postgres`:
 
 ```bash
-# Stop services (keeps data)
-podman-compose down
-
-# Stop and remove volumes (deletes data!)
-podman-compose down -v
-```
-
-## Production Deployment
-
-### 1. Build and start services
-
-```bash
-podman-compose -f podman-compose.prod.yml up -d --build
-```
-
-This will:
-
-- Build the production release using `Dockerfile`
-- Start PostgreSQL database
-- Start the Phoenix release (no source code mounted)
-
-### 2. Run migrations
-
-Production deployments need manual migration:
-
-```bash
-podman-compose -f podman-compose.prod.yml exec web /app/bin/voile eval "Voile.Release.migrate"
-```
-
-Or create a migration helper in `lib/voile/release.ex`:
-
-```elixir
-defmodule Voile.Release do
-  @moduledoc """
-  Used for executing DB release tasks when run in production without Mix
-  installed.
-  """
-  @app :voile
-
-  def migrate do
-    load_app()
-
-    for repo <- repos() do
-      {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
-    end
-  end
-
-  def rollback(repo, version) do
-    load_app()
-    {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
-  end
-
-  defp repos do
-    Application.fetch_env!(@app, :ecto_repos)
-  end
-
-  defp load_app do
-    Application.load(@app)
-  end
-end
-```
-
-### 3. View logs
-
-```bash
-podman-compose -f podman-compose.prod.yml logs -f web
-```
-
-### 4. Rebuild after code changes
-
-```bash
-# Rebuild and restart
-podman-compose -f podman-compose.prod.yml up -d --build
-
-# Or rebuild specific service
-podman-compose -f podman-compose.prod.yml build web
-podman-compose -f podman-compose.prod.yml up -d web
-```
-
-## Using Podman Directly (without compose)
-
-### Build the image
-
-```bash
-# Development
-podman build -f Dockerfile.dev -t voile:dev .
-
-# Production
-podman build -f Dockerfile -t voile:prod .
-```
-
-### Run with podman
-
-```bash
-# Create a pod
-podman pod create --name voile -p 4000:4000
-
-# Run PostgreSQL
 podman run -d \
   --name voile-db \
-  --pod voile \
+  --pod voile-pod \
+  --restart unless-stopped \
   -e POSTGRES_USER=voile \
-  -e POSTGRES_PASSWORD=change_me \
+  -e POSTGRES_PASSWORD=... \
   -e POSTGRES_DB=voile_prod \
-  -v voile_db_data:/var/lib/postgresql/data:Z \
+  -v /data/voile/postgres:/var/lib/postgresql/data:Z \
   docker.io/library/postgres:15
-
-# Run Voile (production)
-podman run -d \
-  --name voile-web \
-  --pod voile \
-  --env-file .env.prod.docker \
-  voile:prod
 ```
+
+The app connects to it via `localhost` (same pod/network namespace), hence
+`DATABASE_HOST=localhost`.
+
+## Logging & Observability
+
+- Production logs are **structured JSON** (`LoggerJSON.Formatters.GoogleCloud`
+  formatter, Google Cloud Logging–compatible) — see `config/prod.exs`.
+- When `VOILE_OPENOBSERVE_LOGS_URL` is set, logs are additionally shipped to
+  the OpenObserve JSON ingest API by `Voile.Logger.OpenObserveHandler`
+  (configured in `config/runtime.exs` along with the OpenTelemetry trace
+  exporter via `VOILE_OTEL_EXPORTER_ENDPOINT`).
+- View container logs with `podman logs -f voile-app` or
+  `./scripts/manage.sh logs`.
 
 ## Troubleshooting
 
-### Container won't start
-
-Check logs:
+### Container exits immediately
 
 ```bash
-podman-compose logs web
+podman logs voile-app --tail 100
 ```
+
+Most common causes: missing `VOILE_SECRET_KEY` or `VOILE_DATABASE_URL`
+(required and raised on at boot), wrong `PHX_HOST` origin check.
 
 ### Database connection issues
 
-Verify database is healthy:
-
 ```bash
-podman-compose exec db pg_isready -U voile
+podman exec voile-db pg_isready -U voile
+./scripts/manage.sh logs-db
 ```
 
-Check DATABASE_URL format:
+The release's `Voile.Release.migrate()` retries with backoff if the database
+is not ready yet, so a slow Postgres start usually resolves itself.
 
-```
-ecto://username:password@hostname/database
-```
+### SELinux volume permission errors
 
-### Permission issues with volumes
+Podman labels volumes for SELinux — the scripts always append `:Z` to volume
+mounts. Keep that flag if you hand-craft `podman run` commands.
 
-Podman uses SELinux labels. The `:Z` flag in volume mounts handles this:
+### Port 4000 already in use
 
-```yaml
-volumes:
-  - .:/app:Z # :Z for private volume
-```
-
-### Port already in use
-
-Change the port mapping in podman-compose.yml:
-
-```yaml
-ports:
-  - "4001:4000" # Map host port 4001 to container port 4000
-```
-
-### Rebuild from scratch
-
-```bash
-# Stop everything
-podman-compose down -v
-
-# Remove images
-podman rmi voile:dev voile:prod
-
-# Remove all containers and cache
-podman system prune -a
-
-# Rebuild
-podman-compose up -d --build
-```
+Change the pod's port mapping (`podman pod create -p 4001:4000 ...`) or stop
+the conflicting service before running `deploy.sh`.
 
 ## Production Checklist
 
-- [ ] Set secure `SECRET_KEY_BASE`
-- [ ] Set secure database password
-- [ ] Configure `PHX_HOST` to your domain
-- [ ] Set up SSL/TLS (use a reverse proxy like Caddy or nginx)
-- [ ] Configure backups for database volume
-- [ ] Set up monitoring and logging
-- [ ] Test migrations on staging first
-- [ ] Configure resource limits in compose file
-- [ ] Set up health checks
-- [ ] Configure restart policies
+- [ ] `VOILE_SECRET_KEY` generated with `mix phx.gen.secret`
+- [ ] Secure database password (not the defaults from the examples)
+- [ ] `PHX_HOST` set to your domain
+- [ ] TLS in front of the app (reverse proxy) — the endpoint expects HTTPS
+- [ ] Database backups scheduled (`./scripts/manage.sh backup-db`)
+- [ ] Migrations tested before swapping containers (the safe-update scripts
+      do this automatically)
+- [ ] OpenObserve / OpenTelemetry endpoints configured (optional)
 
-## Additional Resources
+## Related
 
-- [Phoenix Deployment Guide](https://hexdocs.pm/phoenix/deployment.html)
+- [Deployment Overview](index.md) — script-based workflow, update & rollback
+- [CI & Manual Deployment](ci-deploy.md) — what is automated (docs only)
 - [Podman Documentation](https://docs.podman.io/)
-- [podman-compose](https://github.com/containers/podman-compose)

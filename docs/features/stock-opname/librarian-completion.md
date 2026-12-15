@@ -16,7 +16,7 @@ When librarians finish scanning items, they can mark their work as completed:
 
 ### 2. Admin Librarian Reports Page
 
-A dedicated admin page (`/manage/stock_opname/report`) shows all sessions and librarian work status:
+A dedicated admin page (`/manage/catalog/stock_opname/report`) shows all sessions and librarian work status:
 
 #### Report Features:
 - **Session List**: Displays all stock opname sessions with expandable details
@@ -139,7 +139,7 @@ StockOpname.get_session_librarian_report(session)
 
 ### Admin Managing Completion
 
-1. Admin navigates to `/manage/stock_opname/report`
+1. Admin navigates to `/manage/catalog/stock_opname/report`
 2. Views paginated list of sessions (10 per page)
 3. Uses pagination controls to navigate through sessions if needed
 4. Clicks on a session to expand librarian details
@@ -153,10 +153,10 @@ StockOpname.get_session_librarian_report(session)
 
 ```elixir
 # Librarian scanning (checks completion status)
-GET /manage/stock_opname/:id/scan
+GET /manage/catalog/stock_opname/:id/scan
 
 # Admin librarian reports
-GET /manage/stock_opname/report
+GET /manage/catalog/stock_opname/report
 ```
 
 ## LiveView Events

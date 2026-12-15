@@ -383,6 +383,15 @@ defmodule VoileMyPlugin do
     ]
   end
 
+  @impl true
+  def nav do
+    [
+      %{path: "/", label: "Overview", icon: "hero-home", description: "Plugin overview"},
+      %{path: "/items", label: "Items", icon: "hero-rectangle-stack"}
+      # NOTE: a "Settings" link is appended automatically — do not add it here.
+    ]
+  end
+
   # Hook handlers
   def add_widget(widgets) do
     widget = %{

@@ -1,5 +1,10 @@
 # Stock Opname / Inventory Check Feature Design
 
+!!! note "Historical design proposal (pre-implementation)"
+    This document is the original design proposal written before the stock opname
+    feature was implemented. See [index.md](index.md) and
+    [async-implementation.md](async-implementation.md) for the current behavior.
+
 ## Overview
 
 Complete inventory checking system for collections and items with node-centric sessions, barcode scanning, review workflow, and admin approval mechanism.
@@ -317,7 +322,7 @@ send_librarian_notifications(session, event_type)
 
 ### 1. `VoileWeb.Dashboard.StockOpnameLive.Index`
 
-**Path**: `/dashboard/stock-opname`
+**Path**: `/manage/catalog/stock_opname`
 
 **Features**:
 
@@ -334,7 +339,7 @@ send_librarian_notifications(session, event_type)
 
 ### 2. `VoileWeb.Dashboard.StockOpnameLive.New`
 
-**Path**: `/dashboard/stock-opname/new` (Super Admin only)
+**Path**: `/manage/catalog/stock_opname/new` (Super Admin only)
 
 **Features**:
 
@@ -350,7 +355,7 @@ send_librarian_notifications(session, event_type)
 
 ### 3. `VoileWeb.Dashboard.StockOpnameLive.Scan`
 
-**Path**: `/dashboard/stock-opname/:id/scan`
+**Path**: `/manage/catalog/stock_opname/:id/scan`
 
 **Features**:
 
@@ -375,7 +380,7 @@ send_librarian_notifications(session, event_type)
 
 ### 4. `VoileWeb.Dashboard.StockOpnameLive.Show`
 
-**Path**: `/dashboard/stock-opname/:id`
+**Path**: `/manage/catalog/stock_opname/:id`
 
 **Features**:
 
@@ -395,7 +400,7 @@ send_librarian_notifications(session, event_type)
 
 ### 5. `VoileWeb.Dashboard.StockOpnameLive.Review`
 
-**Path**: `/dashboard/stock-opname/:id/review` (Super Admin only)
+**Path**: `/manage/catalog/stock_opname/:id/review` (Super Admin only)
 
 **Features**:
 
@@ -409,13 +414,17 @@ send_librarian_notifications(session, event_type)
 ## Router Configuration
 
 ```elixir
-# Inside :require_authenticated_user live_session
-live "/dashboard/stock-opname", VoileWeb.Dashboard.StockOpnameLive.Index, :index
-live "/dashboard/stock-opname/new", VoileWeb.Dashboard.StockOpnameLive.New, :new
-live "/dashboard/stock-opname/:id", VoileWeb.Dashboard.StockOpnameLive.Show, :show
-live "/dashboard/stock-opname/:id/scan", VoileWeb.Dashboard.StockOpnameLive.Scan, :scan
-live "/dashboard/stock-opname/:id/review", VoileWeb.Dashboard.StockOpnameLive.Review, :review
+# Inside /manage/catalog scope
+live "/", Dashboard.StockOpnameLive.Index, :index
+live "/new", Dashboard.StockOpnameLive.New, :new
+live "/report", Dashboard.StockOpnameLive.Report, :report
+live "/:id", Dashboard.StockOpnameLive.Show, :show
+live "/:id/scan", Dashboard.StockOpnameLive.Scan, :scan
+live "/:id/review", Dashboard.StockOpnameLive.Review, :review
 ```
+
+These routes mount under `/manage/catalog/stock_opname/...` (for example
+`/manage/catalog/stock_opname/:id/scan`).
 
 ## RBAC Integration
 

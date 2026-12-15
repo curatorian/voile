@@ -5,6 +5,8 @@
 ### Access Role Management
 ```
 /manage/settings/roles
+# also reachable at
+/manage/members/management/roles
 ```
 
 ### Required Permissions
@@ -12,6 +14,22 @@
 - `roles.update` - Edit roles, manage users
 - `roles.delete` - Delete roles
 - `permissions.manage` - Manage permissions
+
+## Role Rank Restrictions
+
+Built-in roles have a privilege rank (`Authorization.role_rank/1`):
+
+| Role | Rank |
+| ---- | ---- |
+| `super_admin` | 4 |
+| `admin` | 3 |
+| `librarian` | 2 |
+| `staff` | 1 |
+| custom roles | 0 |
+
+A user can never grant or remove a role ranked **equal to or above** their own
+highest role (`Authorization.disallowed_role_ids/2`); super admins are
+unrestricted. Disallowed roles are hidden in the UI and rejected server-side.
 
 ## Common Tasks
 
@@ -137,7 +155,7 @@ end
 ## Routes
 
 ```elixir
-# In router.ex under scope "/settings"
+# In router.ex — mounted under both /manage/settings and /manage/members/management
 scope "/roles" do
   live "/", Users.Role.ManageLive, :index
   live "/new", Users.Role.ManageLive, :new

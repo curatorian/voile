@@ -1,5 +1,10 @@
 # GLAM RBAC System - Complete Guide
 
+!!! note
+    This guide is maintained as the
+    [authentication/rbac-complete-guide.md](../../authentication/rbac-complete-guide.md)
+    sibling — content is identical.
+
 **Version:** 1.0  
 **Date:** October 7, 2025  
 **Status:** ✅ Production Ready

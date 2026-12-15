@@ -123,6 +123,13 @@ permissions.manage
 system.settings
 ```
 
+!!! note "Seeded inventory"
+    `PermissionManager.seed_default_permissions/0` seeds 39 permissions —
+    the `collections.*`, `items.*`, `users.*`, `roles.*`, `metadata.*`,
+    `permissions.manage`, `system.*`, `transfer_requests.*`, `circulation.*`,
+    and `members.lookup` sets above. New permissions added here extend that
+    inventory.
+
 ## Common Operations
 
 ### Search permissions
@@ -232,7 +239,7 @@ All permission management requires:
 - Format: `resource.action`
 - Must match regex: `^[a-z_]+\.[a-z_]+$`
 - Must be unique
-- Examples: `collections.create`, `users_manage.roles`
+- Examples: `collections.create`, `users.update`
 
 ### Required Fields
 

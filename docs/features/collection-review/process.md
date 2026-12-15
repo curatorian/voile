@@ -163,19 +163,22 @@ Catalog.reject_collection(collection, current_user, "Missing required metadata f
 # => {:ok, %Collection{status: "draft"}}
 ```
 
+## Recent Additions
+
+- **Review activity banner (0.1.48)**: The review page shows a banner built from
+  `collection_logs` (see `lib/voile/schema/system/collection_log.ex`). It displays the
+  number of active reviewers plus approved / edit / total-action statistics. For
+  super admins it also shows a per-reviewer breakdown table.
+- **Create a new creator from the review modal (0.1.20)**: When reviewing a
+  collection whose creator is missing, reviewers can search existing creators or
+  create a brand-new creator directly inside the review modal
+  (`create_new_creator` event using `Master.get_or_create_creator/1`).
+- **`created_by` / `updated_by` audit columns (0.1.30)**: Collections now record
+  who created and who last updated each record
+  (`lib/voile/schema/catalog/collection.ex`), giving the review workflow a
+  proper audit trail.
+
 ## Future Enhancements
-
-### Recommended Database Migration
-
-Add review tracking fields to collections table:
-
-```elixir
-alter table(:collections) do
-  add :reviewed_at, :utc_datetime
-  add :reviewed_by_id, references(:users, type: :binary_id)
-  add :review_notes, :text
-end
-```
 
 ### Potential Features
 

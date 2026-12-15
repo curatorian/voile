@@ -31,21 +31,27 @@ Everything you need to get VOILE up and running.
 Understand the system design and data flow.
 
 - [Architecture Overview](architecture/overview.md)
+- [Database Schema](architecture/database-schema.md)
 - [Data Flow Diagrams](architecture/data-flow.md)
 
 ### 📚 Features
 
 Detailed documentation for each major feature.
 
+#### Dashboard
+
+- [Dashboard v2 Shell Guide](features/dashboard/index.md) — design system, sidebar, command palette
+
 #### Catalog & Circulation
 
 - [Catalog Module Guide](features/catalog/module-guide.md)
 - [Circulation Module Guide](features/circulation/module-guide.md)
+- [Circulation Quick Reference](features/catalog/circulation-quick-ref.md)
 
 #### GLAM (Gallery, Library, Archive, Museum)
 
 - [GLAM Dashboard Guide](features/glam/dashboard-guide.md)
-- [GLAM Manual](features/glam/manual.md)
+- [RBAC Complete Guide](features/glam/rbac-complete-guide.md)
 
 #### Attachments
 
@@ -73,6 +79,18 @@ Detailed documentation for each major feature.
 - [Visitor Management](features/visitor-management/index.md)
 - [Quick Start](features/visitor-management/quick-start.md)
 
+#### Read On Spot
+
+- [Module Guide](features/read-on-spot/index.md) — in-library reading activity tracking
+
+#### Members
+
+- [Clearance Letters](features/members/clearance-letters.md)
+
+#### API
+
+- [API v1 Reference](features/api/index.md) — token auth, endpoints, Digital Collections API
+
 #### OAI-PMH (Metadata Harvesting)
 
 - [OAI-PMH Overview](features/oai-pmh/index.md)
@@ -90,9 +108,11 @@ Detailed documentation for each major feature.
 Security and access control documentation.
 
 - [Auth System](authentication/auth-system.md)
+- [SSO (PAuS & Google)](authentication/sso.md)
 - [RBAC Guide](authentication/rbac-complete-guide.md)
 - [Role Management Guide](authentication/role-management-guide.md)
 - [Permission Management Quick Reference](authentication/permission-management-quick-ref.md)
+- [Security Overview](security/index.md)
 
 ### 🔌 Integrations
 
@@ -104,10 +124,10 @@ Third-party service integrations.
 - [Gmail API Complete Setup](integrations/email/gmail-api-complete.md)
 - [Email Queue](integrations/email/email-queue.md)
 
-#### Payments
+#### Observability
 
-- [Xendit Integration](integrations/payments/xendit-integration.md)
-- [Xendit Quickstart](integrations/payments/xendit-quickstart.md)
+- [Observability Overview](integrations/observability/index.md)
+- [OpenObserve](integrations/observability/openobserve.md)
 
 ### 🌐 Internationalization
 
@@ -122,6 +142,7 @@ System configuration guides.
 
 - [Node Loan Rules](configuration/node-loan-rules.md)
 - [Node Management](configuration/node-management.md)
+- [Default Node for Items](configuration/default-node-for-items.md)
 - [Storage Auto Selection](configuration/storage-auto-selection.md)
 
 ### 🚢 Deployment
@@ -136,9 +157,9 @@ Deployment and CI/CD documentation.
 Technical references and developer guides.
 
 - [Quick Reference](reference/quick-reference.md)
-- [Migration Guide](reference/migration-guide.md)
+- [Import & Export Guide](reference/migration-guide.md)
 - [Database Enhancements](reference/database-enhancements.md)
- - [CSV Import Guide](reference/quick-reference.md)
+- [Onboarding Flow](reference/onboarding-flow.md)
 
 ### 🔮 Roadmap
 
@@ -152,9 +173,9 @@ Future plans and AI readiness.
 
 **Server:**
 
-- Elixir `v1.18.0`
+- Elixir `~> 1.18` (production images build on Elixir 1.19 / OTP 27.3)
 - Phoenix `v1.8`
-- Erlang (BEAM VM) `OTP 27.1`
+- Erlang (BEAM VM) `OTP 27`
 - PostgreSQL `14 or newer`
 
 **Client:**

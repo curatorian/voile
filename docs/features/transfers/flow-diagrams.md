@@ -19,7 +19,7 @@ sequenceDiagram
 
     Note over L1,L2: Transfer Review Process
 
-    L2->>UI: Opens /manage/transfers
+    L2->>UI: Opens /manage/catalog/transfers
     UI->>BE: list_transfer_requests<br/>(filter: to_node = Arts)
     BE->>DB: SELECT pending transfers
     DB-->>BE: Pending transfers

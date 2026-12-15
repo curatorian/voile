@@ -27,8 +27,9 @@
 ┌─────────────────────────────────────────────────────────────┐
 │         Voile.OaiPmh (Business Logic)                        │
 │  - Query database (Items, Collections)                       │
+│  - Set granularity: items | collections | collection:CODE    │
 │  - Apply filters (date, set)                                 │
-│  - Format metadata (Dublin Core)                             │
+│  - Format metadata (Dublin Core, MARC21slim)                 │
 │  - Generate resumption tokens                                │
 └────────────────────┬────────────────────────────────────────┘
                      │
@@ -55,7 +56,7 @@
 ```
 User Request → OaiPmhController → Voile.OaiPmh.identify()
      ↓
-Config + DB Query (earliest date)
+Config + DB Query (min(items.updated_at) for earliestDatestamp)
      ↓
 XmlBuilder.build_response()
      ↓
@@ -66,15 +67,20 @@ XML Response (repository info)
 ```
 User Request (with filters) → OaiPmhController
      ↓
-Voile.OaiPmh.list_records([from: date, set: collection])
+Voile.OaiPmh.list_records([from: date, set: set_spec])
+     ↓
+Set-Granularity Routing:
+   - set=nil / "items"            → item-level records
+   - set="collections"            → collection-level records
+   - set="collection:<CODE>"      → items of one collection
      ↓
 Database Query:
-  - Filter: collections.status = 'published'
-  - Filter: items.updated_at >= from_date
-  - Filter: collection_code = set
-  - Paginate: LIMIT 50
+   - Filter: collections.status = 'published'
+   - Filter: items.updated_at >= from_date (or collections.updated_at for set=collections)
+   - Filter: collection_code = set (for collection:CODE)
+   - Paginate: LIMIT 50
      ↓
-Format as Dublin Core metadata
+Format as Dublin Core (oai_dc) or MARC21slim (marc21) metadata
      ↓
 Generate resumption token (if more results)
      ↓
@@ -155,19 +161,37 @@ collection:{collection-code}
 Example: collection:BK001
 ```
 
+## Set Granularity
+
+Three documented setSpec values control the record granularity (the first two are virtual top-level sets advertised by ListSets):
+
+| setSpec | Records returned | Identifier pattern |
+|---------|------------------|--------------------|
+| `items` (default) | Item-level records | `oai:{repo-id}:item:{item-id}` |
+| `collections` | Collection-level records | `oai:{repo-id}:collection:{collection_code}` |
+| `collection:CODE` | Items of one collection | `oai:{repo-id}:item:{item-id}` |
+
+Omitting the `set` argument harvests item-level records, same as `set=items`.
+
 ## Resumption Token Structure
 
 ```json
 {
-  "offset": 100,      // Database offset
-  "cursor": 1,        // Current page number
-  "timestamp": 1705320600  // Token creation time
+  "offset": 100,                // Database offset
+  "cursor": 1,                  // Current page number
+  "timestamp": 1705320600,      // Token creation time
+  "metadataPrefix": "oai_dc",   // Selective-harvest args (since v0.1.51)
+  "from": "2024-01-01T00:00:00Z",
+  "until": null,
+  "set": "collection:BK001"
 }
 ```
 
+The `metadataPrefix`/`from`/`until`/`set` keys are included only when the original request supplied them, and are carried forward so a **token-only** continuation request reproduces the original harvest.
+
 Encoded as Base64 → `eyJvZmZzZXQiOjEwMCwi...`
 
-Expires after 60 minutes.
+Expires after 60 minutes. Expired or malformed tokens **silently reset** to a fresh token (`fresh_token/1`) instead of raising `badResumptionToken` — the request succeeds but restarts the list.
 
 ## Request/Response Flow
 
@@ -205,7 +229,9 @@ Expires after 60 minutes.
 │  Data Filtering                     │
 │  - Only published collections       │
 │  - No draft/archived collections    │
-│  - No deleted items (transient)     │
+│  - Items with status != "active"    │
+│    are emitted as soft deletes      │
+│    (status="deleted" headers)       │
 └─────────────────────────────────────┘
 ```
 
@@ -245,6 +271,11 @@ Validation
                             ├─ badVerb
                             ├─ cannotDisseminateFormat
                             ├─ idDoesNotExist
-                            ├─ noRecordsMatch
-                            └─ badResumptionToken
+                            └─ noRecordsMatch
 ```
+
+Notes:
+
+- **Expired/invalid resumption tokens** do not produce `badResumptionToken`; `decode_resumption_token/1` silently resets to a **fresh token** (`fresh_token/1`), so the request proceeds from the first page.
+- **`noSetHierarchy` is never emitted** — `ListSets` is always available (the two virtual granularity sets `items`/`collections` are always advertised).
+- `earliestDatestamp` (Identify) is derived from `min(items.updated_at)` at request time, keeping it consistent with the datestamp values used for `from`/`until` selective harvesting.

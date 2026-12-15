@@ -86,11 +86,20 @@ Specialized vocabulary for bibliographic resources.
 | `issn` | dc:identifier | ISSN number |
 | `doi` | dc:identifier | DOI |
 | `author` | dc:creator | Book author |
+| `authorList` | dc:contributor (one value per line) | Newline-separated person list |
 | `editor` | dc:contributor | Editor |
+| `editorList` | dc:contributor (one value per line) | Newline-separated person list |
+| `contributorList` | dc:contributor (one value per line) | Newline-separated person list |
+| `translator` | dc:contributor | Translator |
+| `director` | dc:contributor | Director |
 | `abstract` | dc:description | Abstract |
 | `pages` | dc:format | Page count |
 | `volume` | dc:relation | Volume number |
 | `issue` | dc:relation | Issue number |
+| `translationOf` | dc:relation | Original work |
+
+!!! note "Round-3 list fields (0.1.52)"
+    The `*List` fields (`authorList`, `editorList`, `contributorList`) are split on **newlines** into one `dc:contributor` value per person — commas are preserved intact because `"Last, First"` ordering is common in person lists.
 
 ### 3. Friend of a Friend (foaf)
 
@@ -114,11 +123,26 @@ Custom vocabularies map common field names to Dublin Core elements.
 | `publisher` | dc:publisher | Publisher name |
 | `date` / `publishedYear` | dc:date | Date fields |
 | `subject` / `keywords` / `classification` | dc:subject | Subject/topic |
-| `language` | dc:language | Language |
+| `language` / `languageType` | dc:language | Language |
 | `identifier` / `isbn` / `issn` / `callNumber` | dc:identifier | Identifiers |
 | `format` / `collation` / `extent` | dc:format | Format info |
 | `edition` / `seriesTitle` | dc:relation | Relations |
 | `location` | dc:coverage | Location |
+
+#### `kandaga_book` glam fields (round 3, 0.1.52)
+
+The Kandaga book vocabulary adds dedicated `glam_*` properties mapped as follows:
+
+| Field Name | Maps to DC Element | Notes |
+|------------|-------------------|-------|
+| `glam_keywords` | dc:subject (comma-split) | One `dc:subject` per keyword; values are split on commas and trimmed |
+| `glam_creator` | dc:creator | |
+| `glam_location` | dc:coverage | |
+| `glam_publication_date` | dc:date | Subject to the single-date normalization below |
+| `glam_type` | dc:type | |
+| `glam_institution` | dc:source | |
+
+Other `glam_*` properties (e.g. `glam_created_date`) are **not mapped** and are ignored by the harvester.
 
 ## Item-Level Metadata
 
@@ -139,8 +163,36 @@ Each OAI-PMH record includes both collection-level and item-level metadata:
 
 ### Item-Level Metadata
 - **Identifiers**: `item_code`, `inventory_code`, `barcode`
-- **Relation**: Collection relationship
+- **Relation**: Collection relationship (`collection:{collection_code}`)
 - **Coverage**: Physical location
+
+## Normalization & Guarantees
+
+After merging item-level and collection-field metadata, the harvester applies a set of normalizations so records stay predictable for downstream consumers:
+
+| Guarantee | Rule |
+|-----------|------|
+| **Exactly one `dc:title`** | The parent collection's `title` column always wins; only if it is nullish does the first harvested title field survive |
+| **Exactly one `dc:date`** | The **first date value in collection-field insertion order** (fields are sorted by `inserted_at`, not by UUID primary key) is kept; all other date values are dropped |
+| **One primary `dc:creator`** | The primary creator (`mst_creator`) stays as `dc:creator`; additional creators become `dc:contributor` |
+| **Nullish values dropped** | Values equal to `NULL`, `null`, `None`, `NONE`, `none`, `N/A`, `n/a`, `\N`, or blank after trimming are removed before the record is emitted |
+| **Trimmed values** | Every surviving value is `String.trim/1`-ed |
+| **Empty elements dropped** | Elements whose values all collapse to nothing are omitted entirely |
+
+## Collection-Level Records (`set=collections`)
+
+Harvesting `set=collections` returns one record per published collection, built by `format_collection_metadata/2`. The payload is deliberately small and mirrors the core collection record:
+
+| DC Element | Source |
+|------------|--------|
+| `dc:title` | `collection.title` |
+| `dc:description` | `collection.description` |
+| `dc:creator` | `collection.mst_creator.creator_name` (when present) |
+| `dc:type` | `collection.resource_class.label` (when present) |
+| `dc:rights` | `collection.access_level` |
+| `dc:relation` | `collection:{collection.collection_code}` |
+
+The identifiers for these records follow the pattern `oai:<repository-id>:collection:<COLLECTION_CODE>` and are resolvable through `GetRecord`. Note that `dc:source` and `dc:date` are **not** part of the collection-level payload — those come only from collection fields on item records.
 
 ## Example Mapping
 

@@ -8,7 +8,7 @@ This feature allows librarians to mark their work as complete and admins to mana
 
 ### Completing Your Work
 
-1. **Navigate to scanning page**: `/manage/stock_opname/:id/scan`
+1. **Navigate to scanning page**: `/manage/catalog/stock_opname/:id/scan`
 2. **Click "Complete Work"** button at the bottom of the page
 3. **Confirm** in the modal dialog that appears
 4. **Done!** You'll be redirected and won't be able to scan more items
@@ -29,7 +29,7 @@ This feature allows librarians to mark their work as complete and admins to mana
 
 ### Viewing Librarian Reports
 
-1. **Go to**: `/manage/stock_opname/report` 
+1. **Go to**: `/manage/catalog/stock_opname/report` 
 2. **Or click**: "Librarian Reports" button on stock opname index page
 3. **Browse sessions**: Use pagination controls to navigate (10 sessions per page)
 4. **Click on a session** to expand and view librarian details
@@ -198,10 +198,10 @@ StockOpname.get_session_librarian_report(session)
 
 ```elixir
 # Scan page (checks completion status)
-/manage/stock_opname/:id/scan
+/manage/catalog/stock_opname/:id/scan
 
 # Admin reports page
-/manage/stock_opname/report
+/manage/catalog/stock_opname/report
 ```
 
 ## Permissions

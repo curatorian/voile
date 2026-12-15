@@ -49,14 +49,14 @@ Add to your `.env` or server environment:
 
 ```bash
 # Mailer Configuration
-MAILER_ADAPTER=smtp
+VOILE_MAILER_ADAPTER=smtp
 
 # Google Workspace SMTP Settings
-SMTP_RELAY=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=library-system@youruniversity.edu
-SMTP_PASSWORD=abcdefghijklmnop  # App password (remove spaces)
-SMTP_SSL=false  # Port 587 uses STARTTLS, not SSL
+VOILE_SMTP_RELAY=smtp.gmail.com
+VOILE_SMTP_PORT=587
+VOILE_SMTP_USERNAME=library-system@youruniversity.edu
+VOILE_SMTP_PASSWORD=abcdefghijklmnop  # App password (remove spaces)
+VOILE_SMTP_SSL=false  # Port 587 uses STARTTLS, not SSL
 ```
 
 #### 5. Update Email "From" Address
@@ -237,12 +237,12 @@ smtpd_tls_key_file=/etc/letsencrypt/live/mail.yourdomain.edu/privkey.pem
 #### 7. Environment Variables for Self-Hosted
 
 ```bash
-MAILER_ADAPTER=smtp
-SMTP_RELAY=localhost
-SMTP_PORT=25
-SMTP_USERNAME=voile
-SMTP_PASSWORD=your_password
-SMTP_SSL=false
+VOILE_MAILER_ADAPTER=smtp
+VOILE_SMTP_RELAY=localhost
+VOILE_SMTP_PORT=25
+VOILE_SMTP_USERNAME=voile
+VOILE_SMTP_PASSWORD=your_password
+VOILE_SMTP_SSL=false
 ```
 
 ### Self-Hosted Drawbacks
@@ -263,22 +263,27 @@ SMTP_SSL=false
 
 ### Complete List
 
-Add these to your production server (e.g., in `.env` file or systemd service):
+All email-related environment variables are **`VOILE_`-prefixed**. They are read at boot from
+`config/config.exs` (loan reminder + email queue defaults) and `config/runtime.exs` (adapter
+selection, release-only runtime config).
+
+Add these to your container environment (e.g. `.env.prod`, see
+[Deployment](../../deployment/index.md)):
 
 ```bash
 # ===================================
 # EMAIL CONFIGURATION
 # ===================================
 
-# Choose adapter: smtp, mailgun, sendgrid
-MAILER_ADAPTER=smtp
+# Choose adapter: smtp, gmail_api, mailgun, sendgrid (default: smtp)
+VOILE_MAILER_ADAPTER=smtp
 
 # SMTP Settings (for Google Workspace or Self-hosted)
-SMTP_RELAY=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=library-system@youruniversity.edu
-SMTP_PASSWORD=your_app_password_here
-SMTP_SSL=false
+VOILE_SMTP_RELAY=smtp.gmail.com
+VOILE_SMTP_PORT=587
+VOILE_SMTP_USERNAME=library-system@youruniversity.edu
+VOILE_SMTP_PASSWORD=your_app_password_here
+VOILE_SMTP_SSL=false
 
 # ===================================
 # LOAN REMINDER CONFIGURATION
@@ -286,89 +291,61 @@ SMTP_SSL=false
 
 # Days before due date to send reminders (comma-separated)
 # Default: 3,1 (3 days before and 1 day before)
-LOAN_REMINDER_DAYS=3,1
+VOILE_LOAN_REMINDER_DAYS=3,1
 
-# Interval in milliseconds (how often to check)
+# Interval in milliseconds (how often the scheduler checks)
 # Default: 86400000 (24 hours)
 # Set to 3600000 for hourly checks
-LOAN_REMINDER_INTERVAL=86400000
+VOILE_LOAN_REMINDER_INTERVAL=86400000
+
+# ===================================
+# EMAIL QUEUE (see email-queue.md)
+# ===================================
+
+# Milliseconds between emails. Default: 2000 (2 seconds)
+VOILE_EMAIL_QUEUE_DELAY=2000
+
+# Maximum retry attempts per email. Default: 3
+VOILE_EMAIL_QUEUE_MAX_RETRIES=3
 ```
 
-### Setting Environment Variables on Ubuntu Server
+Notes from the code:
 
-#### Method 1: Using systemd service
+- `VOILE_MAILER_ADAPTER` selects the adapter branch in `config/runtime.exs`: `gmail_api`
+  (Gmail API with OAuth2 tokens), `smtp`, `mailgun`, `sendgrid`, or anything else (falls back
+  to `Swoosh.Adapters.Local`, dev/test only).
+- `VOILE_SMTP_SSL=false` with port `587` is correct for Gmail: it uses STARTTLS
+  (`tls: :if_available`), not implicit SSL.
+- `VOILE_LOAN_REMINDER_DAYS` accepts a comma-separated list (`"3,1"`);
+  `VOILE_LOAN_REMINDER_INTERVAL` and the email queue variables are integers in milliseconds.
+- Mailgun/SendGrid adapters additionally use `VOILE_MAILGUN_API_KEY`, `VOILE_MAILGUN_DOMAIN`
+  and `VOILE_SENDGRID_API_KEY`.
+- For the Gmail API adapter, see [Gmail API Quick Start](gmail-api-quickstart.md) and
+  [Gmail API Setup](gmail-api-setup.md).
 
-Edit your systemd service file:
+## Deployment
 
-```bash
-sudo nano /etc/systemd/system/voile.service
-```
+Voile is deployed as a **container** (Podman), not as a bare-metal systemd service. The
+release lives at `/app` inside the image and is started by `/app/bin/server` (the Phoenix
+release entrypoint):
 
-Add environment variables:
+- `Containerfile` — multi-stage build; the release is created in the builder stage and copied
+  to `/app`.
+- `scripts/deploy.sh` — builds/pulls the image, provisions data directories, and runs the
+  container; database creation and migrations run via `/app/bin/voile eval`.
 
-```ini
-[Unit]
-Description=Voile Library System
-After=network.target postgresql.service
-
-[Service]
-Type=simple
-User=voile
-Group=voile
-WorkingDirectory=/opt/voile
-Environment="PORT=4000"
-Environment="PHX_HOST=library.youruniversity.edu"
-Environment="PHX_SERVER=true"
-Environment="MAILER_ADAPTER=smtp"
-Environment="SMTP_RELAY=smtp.gmail.com"
-Environment="SMTP_PORT=587"
-Environment="SMTP_USERNAME=library-system@youruniversity.edu"
-Environment="SMTP_PASSWORD=your_app_password"
-Environment="SMTP_SSL=false"
-EnvironmentFile=/opt/voile/.env
-ExecStart=/opt/voile/bin/voile start
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-#### Method 2: Using .env file
-
-Create `.env` file:
-
-```bash
-sudo nano /opt/voile/.env
-```
-
-Add variables (see above), then load in systemd:
-
-```ini
-EnvironmentFile=/opt/voile/.env
-```
-
-#### Method 3: Export in shell profile
-
-```bash
-# Add to /etc/environment or ~/.bashrc
-export MAILER_ADAPTER=smtp
-export SMTP_RELAY=smtp.gmail.com
-# ... etc
-```
-
----
+Environment variables are provided to the container through the deployment environment file
+(`.env.prod`), not through a systemd unit. See
+[Deployment](../../deployment/index.md) for the full container workflow, including the
+CI/CD and Podman guides.
 
 ## Testing Email
 
 ### 1. Test from IEx Console
 
 ```bash
-# SSH to your server
-ssh user@yourserver.com
-
-# Start IEx console
-cd /opt/voile
-./bin/voile remote
+# Attach to the running container's IEx console
+podman exec -it voile-app /app/bin/voile remote
 
 # Test email sending
 iex> alias Voile.Mailer
@@ -414,8 +391,8 @@ iex> send(Process.whereis(Voile.Task.LoanReminderScheduler), :check_reminders)
 ### 4. Check Logs
 
 ```bash
-# View application logs
-sudo journalctl -u voile -f
+# View application logs (structured JSON in production)
+podman logs -f voile-app
 
 # View postfix logs (if self-hosted)
 sudo tail -f /var/log/mail.log
@@ -481,8 +458,8 @@ dig TXT _dmarc.yourdomain.edu
 
 ```bash
 # Check credentials
-echo "SMTP_USERNAME: $SMTP_USERNAME"
-echo "SMTP_PASSWORD: $SMTP_PASSWORD"
+echo "VOILE_SMTP_USERNAME: $VOILE_SMTP_USERNAME"
+echo "VOILE_SMTP_PASSWORD: $VOILE_SMTP_PASSWORD"
 
 # Test SMTP auth manually
 telnet smtp.gmail.com 587
@@ -570,12 +547,12 @@ sudo postfix reload
 
 ```bash
 # 1. Generate app password in Google Admin
-# 2. Add to server environment:
-export MAILER_ADAPTER=smtp
-export SMTP_RELAY=smtp.gmail.com
-export SMTP_PORT=587
-export SMTP_USERNAME=library-system@youruniversity.edu
-export SMTP_PASSWORD=your_app_password
+# 2. Add to the deployment environment (.env.prod):
+export VOILE_MAILER_ADAPTER=smtp
+export VOILE_SMTP_RELAY=smtp.gmail.com
+export VOILE_SMTP_PORT=587
+export VOILE_SMTP_USERNAME=library-system@youruniversity.edu
+export VOILE_SMTP_PASSWORD=your_app_password
 
 # 3. Update email "from" address in code
 # Edit: lib/voile/notifications/loan_reminder_email.ex
@@ -583,10 +560,8 @@ export SMTP_PASSWORD=your_app_password
 # To:     from({"University Library", "library-system@youruniversity.edu"})
 
 # 4. Deploy and test
-./bin/voile restart
-
-# 5. Test in IEx
-./bin/voile remote
+scripts/deploy.sh
+podman exec -it voile-app /app/bin/voile remote
 # Send test email (see Testing section above)
 ```
 

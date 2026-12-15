@@ -1,5 +1,11 @@
 # Database Migration Analysis Report
 
+!!! warning "Historical snapshot (October 2025)"
+    This is a point-in-time analysis report from October 2025. It predates the 2025-11 → 2026-07
+    migration wave and does not reflect the current schema — some referenced migrations and columns
+    no longer exist in the tree. For the current state see
+    [Database Schema](../architecture/database-schema.md) and `priv/repo/migrations/`.
+
 **Date:** October 3, 2025  
 **Status:** ✅ All relationships verified and validated
 

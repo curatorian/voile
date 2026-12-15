@@ -53,7 +53,7 @@ flowchart TD
         PM --> PR
     end
     
-    subgraph PluginsDir["plugins/ directory"]
+    subgraph PluginApps["Plugin OTP applications (compiled into the release)"]
         P1[Locker Luggage<br/>Plugin]
         P2[ISBN Lookup<br/>Plugin]
         P3[Exhibit Scheduler<br/>Plugin]
@@ -102,22 +102,42 @@ This separation ensures core code remains clean and plugins are easy to manage.
 
 ## Available Hooks
 
-Plugins can register handlers for these hook points:
+Plugins can register handlers for these hook points. The table below lists the
+hook points that are actually fired by the core application (verified against
+`Voile.Hooks.run_filter/run_action` call sites):
 
 | Hook Name | Type | When It Fires |
 |-----------|------|---------------|
-| `:dashboard_widgets` | Filter | When rendering the dashboard |
-| `:admin_nav_items` | Filter | When building the sidebar navigation |
-| `:collection_before_save` | Filter | Before a collection is created |
-| `:collection_after_save` | Action | After a collection is created |
-| `:item_before_save` | Filter | Before an item is created |
+| `:dashboard_widgets` | Filter | When the dashboard home renders plugin widgets (`VoileWeb.Dashboard.DashboardLive`) |
+| `:collection_before_save` | Filter | Before a collection is saved (enrich collection attrs) |
+| `:collection_after_save` | Action | After a collection is saved |
+| `:item_before_save` | Filter | Before an item is saved (enrich item attrs) |
 | `:item_after_create` | Action | After an item is created |
-| `:visitor_checked_in` | Action | When a visitor checks in |
-| `:visitor_session_ended` | Action | When a visitor checks out |
-| `:circulation_checkout` | Action | When an item is checked out |
-| `:search_results` | Filter | When search results are returned |
+| `:visitor_check_in_panels` | Filter | When the public visitor check-in page renders its panels |
+
+!!! note
+    Hook handlers are registered as `{hook_name, handler_function}` tuples
+    returned from the plugin's `hooks/0` callback and are removed automatically
+    when the plugin is deactivated.
 
 ---
+
+## Plugin Navigation (0.1.50)
+
+Each active plugin can define a `nav/0` callback returning navigation entries.
+These entries appear as **sub-navigation under `/manage/plugins`** in the
+sidebar, one group per active plugin, so staff can reach every page a plugin
+provides without leaving the plugin section. A **Settings** link is always
+appended automatically — plugins should not include it in `nav/0`.
+
+```elixir
+def nav do
+  [
+    %{path: "/",        label: "Overview",     icon: "hero-home"},
+    %{path: "/lockers", label: "Lockers",      icon: "hero-archive-box"}
+  ]
+end
+```
 
 ## Plugin Routes
 
@@ -138,7 +158,13 @@ Each active plugin has its own URL namespace:
 
 - **No sandboxing** — Plugins have full access to the system
 - **No hot code loading** — Adding a plugin requires deployment
-- **Runtime loading** — Plugins are discovered and loaded at runtime from the `plugins/` directory by `Voile.PluginManager`
+- **Runtime discovery** — Plugins are discovered at runtime from the **loaded
+  OTP applications** via `Voile.PluginManager.discover_available/0`: the manager
+  scans `Application.loaded_applications()`, derives the conventional root
+  module from the app name (e.g. `:voile_locker_luggage` → `VoileLockerLuggage`),
+  and keeps modules that implement the `Voile.Plugin` behaviour. It does not
+  scan the filesystem `plugins/` directory — the plugin app must be compiled
+  into the release and started.
 
 ---
 

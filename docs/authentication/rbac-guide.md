@@ -183,7 +183,7 @@ authorize!(socket, "collections.update", scope: {:collection, id})
 
 ### `current_user(socket_or_conn)`
 
-Get the current authenticated user or `nil`.
+Get the current authenticated user (from `current_scope`) or `nil`.
 
 ```elixir
 user = current_user(socket)
@@ -199,26 +199,18 @@ if authenticated?(socket) do
 end
 ```
 
-### `require_all_permissions(socket_or_conn, permissions, opts \\ [])`
+### `authorize_any!(subject, permission_names)` / `authorize_any?(subject, permission_names)`
 
-Check if user has ALL listed permissions.
-
-```elixir
-require_all_permissions(socket, [
-  "collections.update",
-  "items.delete"
-])
-```
-
-### `require_any_permission(socket_or_conn, permissions, opts \\ [])`
-
-Check if user has ANY of the listed permissions.
+`authorize_any!/2` raises `UnauthorizedError` unless at least one permission in
+the list is granted; `authorize_any?/2` returns a boolean. Both live in
+`VoileWeb.Auth.Authorization` and accept a user, conn, or socket.
 
 ```elixir
-require_any_permission(socket, [
-  "collections.update",
-  "collections.publish"
-])
+Authorization.authorize_any!(socket, ["metadata.manage", "metadata.edit"])
+
+if Authorization.authorize_any?(socket, ["system.settings", "users.manage_roles"]) do
+  # ...
+end
 ```
 
 ## Managing Permissions Programmatically
@@ -299,6 +291,26 @@ The system comes with pre-defined permissions:
 ### Metadata Permissions
 - `metadata.edit` - Edit metadata fields
 - `metadata.manage` - Manage metadata schemas
+- `metadata.delete` - Delete metadata (referenced by `super_admin`; must exist in the database for the grant to attach)
+
+### Transfer Requests
+- `transfer_requests.create` - Create transfer requests
+- `transfer_requests.read` - View transfer requests
+- `transfer_requests.update` - Update transfer requests
+- `transfer_requests.delete` - Delete transfer requests
+- `transfer_requests.review` - Review and approve/deny transfer requests
+
+### Circulation (Library)
+- `circulation.checkout` - Check out items to members
+- `circulation.return` - Process item returns
+- `circulation.renew` - Renew item transactions
+- `circulation.view_transactions` - View circulation transactions
+- `circulation.manage_reservations` - Manage item reservations
+- `circulation.manage_fines` - Manage fines and payments
+- `circulation.view_history` - View circulation history
+
+### Members
+- `members.lookup` - Search and view member information
 
 ### User Management
 - `users.create` - Create new users
@@ -309,6 +321,7 @@ The system comes with pre-defined permissions:
 
 ### Role Management
 - `roles.create` - Create new roles
+- `roles.read` - Read roles (referenced by `super_admin`; must exist in the database for the grant to attach)
 - `roles.update` - Edit roles
 - `roles.delete` - Delete roles
 - `permissions.manage` - Manage permissions
@@ -321,39 +334,66 @@ The system comes with pre-defined permissions:
 ## Default Roles
 
 ### super_admin
-Full system access with all permissions.
+Full system access with all permissions (41).
 
 ### admin
-Administrative access without system settings.
+Administrative access without system settings (17 permissions).
 
 ### editor
-Can manage collections and items.
+Can manage collections and items (10 permissions).
 
 ### contributor
-Can create and edit own content.
+Can create and edit own content (5 permissions).
 
 ### viewer
-Read-only access to collections and items.
+Read-only access to collections and items (3 permissions).
+
+### GLAM Curators
+`librarian` (26 permissions), `archivist`, `gallery_curator`, and
+`museum_curator` (13 each) — collections/items scoped to their GLAM type.
+See the [GLAM RBAC guide](rbac-complete-guide.md).
+
+## Role Rank Hierarchy
+
+Built-in roles carry a privilege rank (`VoileWeb.Auth.Authorization.role_rank/1`,
+`lib/voile_web/auth/authorization.ex`):
+
+| Role | Rank |
+| ---- | ---- |
+| `super_admin` | 4 |
+| `admin` | 3 |
+| `librarian` | 2 |
+| `staff` | 1 |
+| any other (custom) role | 0 |
+
+`disallowed_role_ids/2` (0.1.30) returns the IDs of roles a user may **not**
+assign or revoke: every role ranked at or above the user's own highest role
+(`super_admin` users are unrestricted, rank 0 for custom roles). The role
+management UI hides disallowed roles and server-side validation rejects
+attempts to bypass the guard — a user can never grant or receive a role equal
+to or above their own.
 
 ## Seeding Data
 
-To seed default permissions and roles:
+Permissions and roles are seeded automatically by the `ecto.setup` Mix alias
+(defined in `mix.exs`), which runs
+`priv/repo/seeds/authorization_seeds_runner.exs` — a thin runner that loads the
+module and calls:
 
 ```elixir
-alias VoileWeb.Auth.PermissionManager
-
-# Seed permissions
-PermissionManager.seed_default_permissions()
-
-# Seed roles
-PermissionManager.seed_default_roles()
+Voile.Repo.Seeds.AuthorizationSeeds.run()
 ```
 
-Or run the authorization seeds file:
+To re-run just the authorization seeds:
 
 ```bash
-mix run priv/repo/seeds/authorization_seeds.ex
+mix run priv/repo/seeds/authorization_seeds_runner.exs
 ```
+
+`authorization_seeds.ex` is a module file (not a script), so run it through the
+runner rather than `mix run priv/repo/seeds/authorization_seeds.ex`.
+Under the hood it calls `PermissionManager.seed_default_permissions/0` (39
+permissions) and `PermissionManager.seed_default_roles/0` (9 roles).
 
 ## Migration Guide
 
@@ -394,7 +434,10 @@ Or use the helper in the LiveView:
 
 ```elixir
 def mount(_params, _session, socket) do
-  if require_any_permission(socket, ["system.settings", "users.manage_roles"]) do
+  if VoileWeb.Auth.Authorization.authorize_any?(
+       socket,
+       ["system.settings", "users.manage_roles"]
+     ) do
     {:ok, socket}
   else
     {:ok, redirect(socket, to: "/")}

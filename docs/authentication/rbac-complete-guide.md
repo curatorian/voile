@@ -252,6 +252,12 @@ if is_librarian?(user) do
 end
 ```
 
+!!! note "Two `is_librarian?/1` implementations"
+    Besides `VoileWeb.Auth.GLAMAuthorization.is_librarian?/1`, the base module
+    `VoileWeb.Auth.Authorization` also provides `is_librarian?/1` (since 0.1.36)
+    with the same semantics, accepting a `User`, `LiveView.Socket`, `Plug.Conn`,
+    or `nil` — mirroring `is_super_admin?/1` and `is_node_admin?/1`.
+
 #### `is_archivist?(user)`
 ```elixir
 if is_archivist?(user) do
@@ -333,6 +339,13 @@ collections = CollectionHelper.list_accessible_collections(user,
 - `:order_by` - Field to order by (default: `[desc: :inserted_at]`)
 - `:status` - Filter by status
 - `:glam_type` - Filter by specific GLAM type
+
+!!! note "GLAM type case normalization"
+    `list_accessible_collections/2` normalizes the `:glam_type` option with
+    `String.capitalize/1` (`"library"` → `"Library"`) to match the enum case
+    used by `resource_class.glam_type`. The GLAM helpers themselves expect the
+    canonical capitalized form (`"Gallery"`, `"Library"`, `"Archive"`,
+    `"Museum"`).
 
 ---
 
@@ -425,7 +438,7 @@ defmodule VoileWeb.CollectionLive.Edit do
       {:ok,
        socket
        |> put_flash(:error, "You don't have permission to edit this collection")
-       |> redirect(to: ~p"/manage/collections")}
+       |> redirect(to: ~p"/manage/catalog/collections")}
     end
   end
 
@@ -437,7 +450,7 @@ defmodule VoileWeb.CollectionLive.Edit do
         {:noreply,
          socket
          |> put_flash(:info, "Collection updated successfully")
-         |> push_navigate(to: ~p"/manage/collections/#{updated_collection.id}")}
+         |> push_navigate(to: ~p"/manage/catalog/collections/#{updated_collection.id}")}
          
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset))}
@@ -488,7 +501,7 @@ defmodule VoileWeb.CollectionLive.New do
             {:noreply,
              socket
              |> put_flash(:info, "Collection created successfully")
-             |> push_navigate(to: ~p"/manage/collections/#{collection.id}")}
+             |> push_navigate(to: ~p"/manage/catalog/collections/#{collection.id}")}
              
           {:error, changeset} ->
             {:noreply, assign(socket, :form, to_form(changeset))}
@@ -531,7 +544,7 @@ end
 
 <!-- Show create button based on GLAM type -->
 <%= if can_create_glam_collection?(current_user(@socket), "Library") do %>
-  <.link navigate={~p"/manage/collections/new"}>
+  <.link navigate={~p"/manage/catalog/collections/new"}>
     <.button>Create Library Collection</.button>
   </.link>
 <% end %>
@@ -574,7 +587,7 @@ defmodule VoileWeb.CollectionController do
     else
       conn
       |> put_flash(:error, "Unauthorized")
-      |> redirect(to: ~p"/collections")
+      |> redirect(to: ~p"/manage/catalog/collections")
     end
   end
 end

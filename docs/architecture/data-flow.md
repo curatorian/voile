@@ -86,6 +86,18 @@ Key points for collection management with streams:
 - The template must have `phx-update="stream"` on the parent container and use the stream IDs as DOM ids for children.
 - Streams are not enumerable; maintain separate assigns for counts or other aggregates.
 
----
+## Storage Adapters: Local vs. S3
 
-File: `/docs/data_flow_mermaid.md` — contains diagrams and short guidance for contributors.
+The attachment path above assumes presigned S3 uploads, but VOILE ships two storage adapters selected at runtime in `config/config.exs` (see `lib/client/storage.ex`):
+
+- **Local (default)** — `Client.Storage.Local` writes files under `priv/static/uploads` and they are served directly by `Plug.Static` from the Phoenix endpoint at `/uploads/...`. No presigning round-trip happens: uploads go through the app, and download links are plain static URLs. This is the adapter used when no S3 credentials are configured.
+- **S3** — `Client.Storage.S3` is selected automatically when both `VOILE_S3_ACCESS_KEY_ID` and `VOILE_S3_SECRET_ACCESS_KEY` are set. In this mode the client receives presigned upload/download URLs and talks to object storage directly, exactly as diagrammed in section 1.
+
+```elixir
+s3_adapter =
+  if System.get_env("VOILE_S3_ACCESS_KEY_ID") && System.get_env("VOILE_S3_SECRET_ACCESS_KEY") do
+    Client.Storage.S3
+  else
+    Client.Storage.Local
+  end
+```

@@ -58,6 +58,7 @@ authorize!(conn, "resource.action")
 - `users.manage_roles` - Assign roles
 
 ### Roles & Permissions
+- `roles.read` - View roles
 - `roles.create` - Create roles
 - `roles.update` - Edit roles
 - `roles.delete` - Delete roles
@@ -66,6 +67,22 @@ authorize!(conn, "resource.action")
 ### Metadata & Master Data
 - `metadata.edit` - Edit metadata fields
 - `metadata.manage` - Manage schemas & master data
+- `metadata.delete` - Delete metadata
+
+### Transfer Requests
+- `transfer_requests.create` / `.read` / `.update` / `.delete` / `.review`
+
+### Circulation (Library)
+- `circulation.checkout` - Check out items
+- `circulation.return` - Process returns
+- `circulation.renew` - Renew transactions
+- `circulation.view_transactions` - View transactions
+- `circulation.manage_reservations` - Manage reservations
+- `circulation.manage_fines` - Manage fines & payments
+- `circulation.view_history` - View circulation history
+
+### Members
+- `members.lookup` - Search and view member information
 
 ### System
 - `system.settings` - System configuration
@@ -249,6 +266,7 @@ Examples:
 ---
 
 **Quick Help:**
-- RBAC Guide: `scripts/guide/RBAC_GUIDE.md`
-- Implementation: `RBAC_IMPLEMENTATION_COMPLETE.md`
-- Permission List: Check database `permissions` table
+- [RBAC Guide](rbac-guide.md) - Core RBAC usage and helpers
+- [GLAM RBAC Complete Guide](rbac-complete-guide.md) - GLAM curator roles
+- [Role Management Guide](role-management-guide.md) - Managing roles in the UI
+- Permission inventory: seeded by `PermissionManager.seed_default_permissions/0` — list via `PermissionManager.list_permissions()` in IEx

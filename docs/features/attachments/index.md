@@ -68,12 +68,13 @@ attachments =
 
 | File | Purpose |
 |------|---------|
-| `ATTACHMENT_RBAC_IMPLEMENTATION_SUMMARY.md` | Complete overview of implementation |
-| `ATTACHMENT_ACCESS_CONTROL.md` | Comprehensive usage guide |
-| `ATTACHMENT_ACCESS_QUICK_REFERENCE.md` | Common patterns and code snippets |
-| `ATTACHMENT_ACCESS_FLOW_DIAGRAMS.md` | Visual flow charts and diagrams |
-| `ATTACHMENT_ACCESS_MIGRATION_GUIDE.md` | Migration and deployment guide |
-| `README_ATTACHMENT_ACCESS.md` | This file |
+| `index.md` | This file — package overview and quick start |
+| `access-control.md` | Comprehensive usage guide (access levels, embargo, grants) |
+| `manager-quickstart.md` | Quick start for the attachment manager UI |
+| `liveview-guide.md` | The attachment management LiveView interface |
+| `quick-reference.md` | Common patterns and code snippets |
+| `flow-diagrams.md` | Visual flow charts and diagrams |
+| `presign.md` | Presigned URLs and the proxy download fallback |
 
 ## 🔑 Access Levels Explained
 
@@ -256,19 +257,14 @@ end
 ```
 
 ### Controller
-```elixir
-def download(conn, %{"id" => id}) do
-  attachment = Repo.get!(Attachment, id)
-  
-  if AttachmentAccess.can_access?(attachment, conn.assigns.current_scope.user) do
-    send_file(conn, 200, attachment.file_path)
-  else
-    conn
-    |> put_flash(:error, "Access denied")
-    |> redirect(to: ~p"/")
-  end
-end
-```
+All attachment downloads are served by the hardened download controller at
+`lib/voile_web/controllers/collection/attachment/download.ex`
+(route: `GET /attachments/:id/download`). It performs the
+`AttachmentAccess.can_access?/2` authorization check (including embargo dates),
+serves local files from disk, and streams remote (S3) files either via a
+presigned URL redirect or a Finch-based proxy with SSRF validation. See
+[presign.md](presign.md) for the download pipeline details — do not implement
+your own `send_file` download action.
 
 ### Template
 ```heex

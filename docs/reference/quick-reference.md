@@ -132,6 +132,7 @@ socket = assign_permissions(socket, collection_id)
 ### Metadata
 - `metadata.edit`
 - `metadata.manage`
+- `metadata.delete` *(granted to `super_admin`; used by AI/collection deletion flows)*
 
 ### Users
 - `users.create`
@@ -144,10 +145,30 @@ socket = assign_permissions(socket, collection_id)
 - `roles.create`
 - `roles.update`
 - `roles.delete`
+- `roles.read` *(referenced by the role-management LiveView and granted to `super_admin`; note it is not in the default permission seed list)*
 - `permissions.manage`
 - `system.settings`
 - `system.audit`
 - `system.backup`
+
+### Transfer Requests
+- `transfer_requests.create`
+- `transfer_requests.read`
+- `transfer_requests.update`
+- `transfer_requests.delete`
+- `transfer_requests.review`
+
+### Circulation
+- `circulation.checkout`
+- `circulation.return`
+- `circulation.renew`
+- `circulation.view_transactions`
+- `circulation.manage_reservations`
+- `circulation.manage_fines`
+- `circulation.view_history`
+
+### Members
+- `members.lookup`
 
 ## Scopes
 
@@ -168,13 +189,21 @@ Authorization.can?(user, "items.delete", scope: {:item, item_id})
 
 ## Default Roles
 
+Nine roles are seeded by `VoileWeb.Auth.PermissionManager.seed_default_roles/0`:
+
 | Role | Description | Use Case |
 |------|-------------|----------|
-| `super_admin` | Full access | System administrators |
+| `super_admin` | Full access with all permissions | System administrators |
 | `admin` | Admin without system settings | Site administrators |
 | `editor` | Manage collections/items | Content managers |
 | `contributor` | Create/edit own content | Content creators |
 | `viewer` | Read-only access | Public/guest users |
+| `librarian` | Library curator — library collections and circulation | Library staff |
+| `archivist` | Archive curator | Archive staff |
+| `gallery_curator` | Gallery curator | Gallery staff |
+| `museum_curator` | Museum curator | Museum staff |
+
+The first five are generic content roles; the last four are GLAM-specific curator roles.
 
 ## Collection Permission Levels
 

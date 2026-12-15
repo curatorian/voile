@@ -110,8 +110,9 @@ All critical actions require confirmation via modal dialogs:
 5. **Pay Fine Modal**
    - Form with fields:
      - Amount to Pay (pre-filled with balance)
-     - Payment Method (dropdown: Cash, Credit Card, Debit Card, Bank Transfer, Online)
+     - Payment Method (dropdown: Cash, Card, Other; the `Fine` schema also accepts `credit_card`, `debit_card`, `bank_transfer`, `online`, `ewallet`, `qris`, `qr_code`, `virtual_account`, `retail_outlet`)
    - Updates fine balance and status
+   - Online payments go through **Xendit** (`Client.Xendit`): `Circulation.create_payment_link_for_fine/3` creates a payment link with QRIS, e-wallet, and virtual account channels available on the checkout page; confirmation arrives via the public webhook `POST /webhooks/xendit/payment`
 
 6. **Finish Transaction Modal**
    - Summary of pending actions:
@@ -124,7 +125,7 @@ All critical actions require confirmation via modal dialogs:
 All operations use the existing `Voile.Schema.Library.Circulation` context:
 
 - `checkout_item/4` - Creates loan transactions
-- `return_item/4` - Processes returns and auto-generates fines
+- `return_item/3` - Processes returns and auto-generates fines (options such as `skip_holidays` go inside the attrs map)
 - `renew_transaction/3` - Extends loan periods
 - `create_fine/1` - Creates manual fines
 - `delete_fine/1` - Removes fines
@@ -169,16 +170,20 @@ Custom Rupiah formatter included:
 - Adds thousand separators (e.g., "Rp 50.000")
 - Handles nil/invalid amounts gracefully
 
-## Routes Added
+## Routes
 
 ```elixir
-scope "/library" do
-  scope "/ledger" do
-    live "/", Dashboard.Glam.Library.Ledger.Index, :index
-    live "/transact/:id", Dashboard.Glam.Library.Ledger.Transact, :transact
+scope "/glam" do
+  scope "/library" do
+    scope "/ledger" do
+      live "/", Dashboard.Glam.Library.Ledger.Index, :index
+      live "/transact/:id", Dashboard.Glam.Library.Ledger.Transact, :transact
+    end
   end
 end
 ```
+
+Served at `/manage/glam/library/ledger` and `/manage/glam/library/ledger/transact/:id`, alongside the other library pages (`/circulation/*`, `/requisitions/*`, `/read_on_spot/*`) — see `lib/voile_web/router.ex`.
 
 ## Files Created/Modified
 
@@ -213,9 +218,10 @@ No additional dependencies required. Uses existing:
 ## Member Type Integration
 
 The system respects member type configurations:
-- **Loan Period**: Uses `max_days` from member type
+- **Loan Period**: Uses `max_days` resolved via `LoanRuleResolver.resolve_rules(node, member_type)` — node-level rules apply only when the node has `override_loan_rules` enabled
+- **Holiday-aware due dates**: Due dates are computed with `LibHoliday.business_days_add/3` using the item's node (`unit_id`), so holidays and weekly non-business days of that node are skipped; renewals extend from the current due date the same way
 - **Renewal Limits**: Enforces `max_renewals` and `can_renew`
-- **Fine Calculation**: Uses `fine_per_day` for overdue items
+- **Fine Calculation**: Uses the resolved `fine_per_day` for overdue items (automatic holiday mode via `Circulation.should_skip_holidays_in_fines?/1`; see [Fine Calculation](fine-calculation.md))
 - **Concurrent Loans**: Validates against `max_concurrent_loans`
 - **Reservations**: Respects `can_reserve` and `max_reserves`
 

@@ -1,5 +1,11 @@
 # Stock Opname Async Initialization Implementation
 
+!!! note "Batched approval"
+    The same async pattern is also used when a super admin **approves** a session:
+    the session moves to the `applying` status, the bulk item updates run in a
+    supervised background task, and progress is broadcast live over Phoenix
+    PubSub so the session page shows real-time progress. See the status flow below.
+
 ## Overview
 
 This document describes the async background processing implementation for stock opname session initialization. When creating a session with a large number of items (e.g., 191k+), the system now:
@@ -220,10 +226,10 @@ Returns percentage with 1 decimal place (e.g., 45.8%).
 ## Status Flow
 
 ```
-draft → initializing → draft → in_progress → completed → pending_review → approved/rejected
-         ↑           ↑
-         async       async
-         start       complete
+draft → initializing → draft → in_progress → completed → pending_review → applying → approved/rejected
+         ↑           ↑                                    ↑
+         async       async                                async
+         start       complete                             approval
 ```
 
 **Statuses:**
@@ -233,6 +239,7 @@ draft → initializing → draft → in_progress → completed → pending_revie
 - `in_progress` - Librarians actively scanning
 - `completed` - All work done, awaiting review
 - `pending_review` - Submitted for approval
+- `applying` - Approved changes are being applied in batches by a background task (**blocks re-approval**); live progress is broadcast via Phoenix PubSub
 - `approved/rejected/cancelled` - Final states
 
 ## Preventing Premature Start
@@ -241,7 +248,7 @@ draft → initializing → draft → in_progress → completed → pending_revie
 
 ```elixir
 @statuses ["draft", "initializing", "in_progress", "completed",
-           "pending_review", "approved", "rejected", "cancelled"]
+           "pending_review", "applying", "approved", "rejected", "cancelled"]
 ```
 
 **File:** `lib/voile/schema/stock_opname.ex` (start_session function)
@@ -291,7 +298,7 @@ Purple badge with pulsing animation for "initializing" status.
 1. **Create Session:**
 
    ```
-   Navigate to /manage/stock-opname
+   Navigate to /manage/catalog/stock_opname
    Click "New Session"
    Fill form with node selection (191k items)
    Click "Create Session"
@@ -299,7 +306,7 @@ Purple badge with pulsing animation for "initializing" status.
 
 2. **Verify Instant Navigation:**
 
-   - Should immediately redirect to `/manage/stock-opname/:id`
+   - Should immediately redirect to `/manage/catalog/stock_opname/:id`
    - No "stuck on form" behavior
 
 3. **Watch Progress:**

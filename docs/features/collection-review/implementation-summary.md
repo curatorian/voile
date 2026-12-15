@@ -1,5 +1,9 @@
 # Collection Review Implementation Summary
 
+!!! note "Historical implementation log"
+    This document is a point-in-time implementation log written when the review
+    feature first shipped. See [process.md](process.md) for the current behavior.
+
 ## What Was Implemented
 
 A complete review system for collections where librarians submit collections for approval and reviewers (super_admin, admin, editor) can approve or reject them.
@@ -65,7 +69,19 @@ live "/review/:id", Dashboard.Catalog.CollectionLive.Review, :review
 
 Created comprehensive guide:
 
-- `docs/COLLECTION_REVIEW_PROCESS.md` - Complete workflow documentation
+- `docs/features/collection-review/process.md` - Complete workflow documentation
+
+## Since Then
+
+Several of the "future enhancements" below have since been implemented:
+
+- **Creator creation from the review modal (0.1.20)** — reviewers can create a
+  new creator directly in the review modal via `Master.get_or_create_creator/1`.
+- **Audit columns (0.1.30)** — collections now have `created_by_id` /
+  `updated_by_id` columns tracking who created and last updated each record.
+- **Review activity banner (0.1.48)** — the review page shows an activity
+  banner built from `collection_logs`: active reviewers, approved / edit /
+  total-action statistics, and a per-reviewer breakdown for super admins.
 
 ## User Workflows
 
@@ -156,7 +172,7 @@ draft → pending → published (approved)
 
 1. `lib/voile_web/live/dashboard/catalog/collection_live/review.ex` (270 lines)
 2. `lib/voile_web/live/dashboard/catalog/collection_live/review.html.heex` (382 lines)
-3. `docs/COLLECTION_REVIEW_PROCESS.md` (documentation)
+3. `docs/features/collection-review/process.md` (documentation)
 
 ## Files Modified
 
@@ -263,7 +279,7 @@ If you add the recommended database fields:
 
 For questions or issues:
 
-1. Check `docs/COLLECTION_REVIEW_PROCESS.md` for workflow details
+1. Check `docs/features/collection-review/process.md` for workflow details
 2. Review code comments in review.ex
 3. Test with different user roles to understand permissions
 4. Check logs for error messages

@@ -89,8 +89,8 @@ Routes:
   lib/voile_web/router.ex
 
 Docs:
-  docs/COLLECTION_REVIEW_PROCESS.md
-  docs/COLLECTION_REVIEW_IMPLEMENTATION_SUMMARY.md
+  docs/features/collection-review/process.md
+  docs/features/collection-review/implementation-summary.md
 ```
 
 ## 🚀 Next Steps
@@ -98,5 +98,4 @@ Docs:
 1. Test as librarian (create → submit)
 2. Test as reviewer (approve/reject)
 3. Consider adding email notifications
-4. Add database migration for review tracking
-5. Monitor pending queue regularly
+4. Monitor pending queue regularly
