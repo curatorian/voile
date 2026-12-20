@@ -13,7 +13,7 @@ defmodule Voile.Repo.Migrations.CreateUsersAuthTables do
       add :hashed_password, :string, null: false
       add :confirmed_at, :utc_datetime
       add :user_image, :string
-      add :social_media, :map, type: :jsonb
+      add :social_media, :map
       add :groups, {:array, :string}
       add :last_login, :utc_datetime
       add :last_login_ip, :string
