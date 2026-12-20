@@ -34,6 +34,12 @@ config :swoosh, :api_client, false
 # Print only warnings and errors during test
 config :logger, level: :warning
 
+# Same metadata keys as dev (config/dev.exs) — Credo's logger-metadata check
+# reads the current env's console config and would otherwise flag the custom
+# keys used by the Xendit webhook and auth plug.
+config :logger, :console,
+  metadata: [:request_id, :user_id, :action, :reason, :external_id, :payment_id, :status]
+
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
 

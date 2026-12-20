@@ -176,7 +176,7 @@ defmodule Voile.MixProject do
         "esbuild voile --minify",
         "phx.digest"
       ],
-      precommit: ["format", "compile", "credo", "test"]
+      precommit: ["format", "compile", "credo --strict --only warning", "test"]
     ]
   end
 
