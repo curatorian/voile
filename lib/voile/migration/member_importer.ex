@@ -346,7 +346,7 @@ defmodule Voile.Migration.MemberImporter do
 
     # Use single transaction to minimize connection idle time
     users_inserted =
-      if length(users_data) > 0 do
+      if users_data != [] do
         try do
           # Restore original input order
           users_in_order = Enum.reverse(users_data)

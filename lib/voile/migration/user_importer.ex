@@ -148,7 +148,7 @@ defmodule Voile.Migration.UserImporter do
     # Update skipped count
     :ets.update_counter(stats_ref, :skipped, length(batch) - length(valid_users))
 
-    if length(valid_users) > 0 do
+    if valid_users != [] do
       # Use transaction for better connection management
       try do
         Repo.transaction(
@@ -200,7 +200,7 @@ defmodule Voile.Migration.UserImporter do
                 |> Enum.reject(&is_nil/1)
 
               # Insert role assignments if any
-              if length(role_assignments) > 0 do
+              if role_assignments != [] do
                 alias Voile.Schema.Accounts.UserRoleAssignment
 
                 Repo.insert_all(UserRoleAssignment, role_assignments,

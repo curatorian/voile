@@ -547,7 +547,7 @@ defmodule VoileWeb.Dashboard.Glam.Library.Circulation.LoanReminderLive do
   defp send_manual_reminder(member_id) do
     with member when not is_nil(member) <- Accounts.get_user(member_id),
          transactions <- Circulation.list_member_active_transactions(member_id),
-         true <- length(transactions) > 0 do
+         true <- transactions != [] do
       # If the email queue is disabled (e.g., development), send immediately so
       # the local mailbox preview at /dev/mailbox receives the email.
       if Application.get_env(:voile, :disable_email_queue, false) do
@@ -558,7 +558,8 @@ defmodule VoileWeb.Dashboard.Glam.Library.Circulation.LoanReminderLive do
       else
         # Queue the email instead of sending immediately
         EmailQueue.enqueue(
-          fn -> LoanReminderEmail.send_manual_reminder(member, transactions) end,
+          {LoanReminderEmail, :send_manual_reminder_by_ids,
+           [member_id, Enum.map(transactions, & &1.id)]},
           metadata: %{
             member_id: member_id,
             type: :manual_reminder,

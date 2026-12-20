@@ -89,7 +89,6 @@ defmodule VoileWeb.Dashboard.Glam.Library.Circulation.Fine.Show do
          |> push_navigate(to: ~p"/manage/glam/library/circulation/fines/#{fine.id}")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        dbg(changeset.errors)
         {:noreply, assign(socket, :changeset, changeset)}
     end
   end

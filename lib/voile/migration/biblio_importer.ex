@@ -133,7 +133,7 @@ defmodule Voile.Migration.BiblioImporter do
       })
 
       # Show problematic units
-      if length(problematic_units) > 0 do
+      if problematic_units != [] do
         IO.puts("\n⚠️ Units with high skip rates:")
 
         problematic_units
@@ -497,7 +497,7 @@ defmodule Voile.Migration.BiblioImporter do
       IO.puts("  - Skipped: #{skipped}")
       IO.puts("  - Errors: #{errors}")
 
-      if collections_failed > 0 and length(sample_failures) > 0 do
+      if collections_failed > 0 and sample_failures != [] do
         IO.puts("\n⚠️ Sample of failed collection inserts (first 5):")
 
         sample_failures
@@ -508,7 +508,7 @@ defmodule Voile.Migration.BiblioImporter do
         end)
       end
 
-      if skipped > 10 and length(sample_skipped) > 0 do
+      if skipped > 10 and sample_skipped != [] do
         IO.puts("\n📊 Sample of skipped rows (first 10):")
 
         sample_skipped
@@ -553,7 +553,7 @@ defmodule Voile.Migration.BiblioImporter do
 
     # Batch insert collections
     collections_inserted =
-      if length(collections) > 0 do
+      if collections != [] do
         try do
           {count, _} =
             Repo.insert_all(Collection, Enum.reverse(collections),
@@ -621,7 +621,7 @@ defmodule Voile.Migration.BiblioImporter do
       end
 
     # Batch insert fields: remap temporary collection ids (source_old_biblio_id) to actual DB ids
-    if length(all_fields) > 0 do
+    if all_fields != [] do
       # Collect all unique old_biblio_ids referenced by fields (available to rescue block)
       old_ids =
         all_fields
@@ -674,7 +674,7 @@ defmodule Voile.Migration.BiblioImporter do
 
         remapped_fields = Enum.reverse(remapped_fields)
 
-        if length(remapped_fields) > 0 and (collections_inserted > 0 or length(old_ids) > 0) do
+        if remapped_fields != [] and (collections_inserted > 0 or old_ids != []) do
           {fields_count, _} =
             Repo.insert_all(CollectionField, remapped_fields,
               on_conflict: :nothing,
@@ -1112,7 +1112,7 @@ defmodule Voile.Migration.BiblioImporter do
 
     # Insert in batches
     collections_inserted =
-      if length(final_collections) > 0 do
+      if final_collections != [] do
         batch_insert(Repo, Collection, Enum.reverse(final_collections), batch_size,
           on_conflict: :nothing
         )
@@ -1122,12 +1122,12 @@ defmodule Voile.Migration.BiblioImporter do
 
     # Remap legacy fields to actual DB collection ids using old_biblio_id
     fields_inserted =
-      if length(final_fields) > 0 do
+      if final_fields != [] do
         old_ids =
           final_fields |> Enum.map(& &1.source_old_biblio_id) |> Enum.uniq() |> Enum.filter(& &1)
 
         db_mappings =
-          if length(old_ids) > 0 do
+          if old_ids != [] do
             from(c in Collection,
               where: c.old_biblio_id in ^old_ids,
               select: {c.old_biblio_id, c.id}
@@ -1169,7 +1169,7 @@ defmodule Voile.Migration.BiblioImporter do
 
         remapped_fields = Enum.reverse(remapped_fields)
 
-        if length(remapped_fields) > 0 do
+        if remapped_fields != [] do
           batch_insert(Repo, CollectionField, remapped_fields, batch_size, on_conflict: :nothing)
         else
           0

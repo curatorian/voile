@@ -1,25 +1,43 @@
 defmodule Voile.Notifications.EmailQueue do
   @moduledoc """
-  Email queue for sending emails with configurable delays to avoid spam filters.
-
-  This GenServer maintains a queue of emails to be sent and processes them
-  one at a time with a configurable delay between sends.
+  Durable email queue: sends emails with configurable delays to avoid spam
+  filters, and survives restarts — jobs are persisted in the `lib_email_queue`
+  table, not GenServer memory.
 
   Features:
-  - Rate limiting: Configurable delay between emails
-  - Retry logic: Failed emails are retried up to N times
-  - Bounded queue: Max queue size with backpressure (drops when full)
-  - Async sending: Email functions run in a supervised Task, never blocking the GenServer
-  - Statistics: Track sent, failed, retried, and dropped emails
+  - Persistence: queued jobs live in Postgres; a crash or deploy never loses mail
+  - Rate limiting: configurable delay between emails
+  - Retry logic: failed emails are retried up to N times, then parked as `failed`
+  - Async sending: email functions run in a supervised Task, never blocking the GenServer
+  - Statistics: in-memory counters since boot + DB-backed queue state
 
   Configuration:
   - config :voile, :email_queue_delay, 2000  # milliseconds between emails (default: 2 seconds)
   - config :voile, :email_queue_max_retries, 3  # maximum retry attempts (default: 3)
-  - config :voile, :email_queue_max_size, 10_000  # max buffered jobs before dropping (default: 10_000)
+  - config :voile, :email_queue_max_size, 10_000  # max queued jobs before dropping (default: 10_000)
+
+  ## Job specification
+
+  Because jobs must survive restarts, `enqueue/2` takes a *serializable*
+  specification instead of a closure:
+
+      EmailQueue.enqueue(
+        {MyMailer, :send_welcome_email, [user_id]},
+        metadata: %{user_id: user_id}
+      )
+
+  `args` must be JSON-serializable primitives (IDs, strings, integers). The
+  target function re-materializes records from those IDs at send time and
+  returns `:ok` or `{:error, reason}`.
   """
 
   use GenServer
   require Logger
+
+  import Ecto.Query, only: [from: 2]
+
+  alias Voile.Notifications.EmailQueueJob
+  alias Voile.Repo
 
   @default_delay 2000
   @default_max_retries 3
@@ -39,33 +57,51 @@ defmodule Voile.Notifications.EmailQueue do
   Queue an email to be sent.
 
   ## Parameters
-  - email_fn: A function that sends the email and returns {:ok, result} or {:error, reason}
-  - opts: Options
+  - spec: `{module, function, args}` — the email action. `args` must be a
+    JSON-serializable list (IDs, strings, integers); the target function
+    re-materializes records from those IDs at send time and must return
+    `:ok` or `{:error, reason}`.
+  - opts:
     - :priority - :high, :normal, or :low (default: :normal)
-    - :metadata - Map of metadata for logging
+    - :metadata - map of metadata stored with the job
+    - :max_attempts - override the configured retry count
 
   ## Examples
 
-      EmailQueue.enqueue(fn ->
-        LoanReminderEmail.send_reminder_email(member, transactions, 3)
-      end, metadata: %{member_id: 123, type: :reminder})
+      EmailQueue.enqueue(
+        {LoanReminderEmail, :send_reminder_email_by_ids, [member_id, transaction_ids, 3]},
+        metadata: %{member_id: member_id, type: :reminder}
+      )
   """
-  def enqueue(email_fn, opts \\ []) when is_function(email_fn, 0) do
-    priority = Keyword.get(opts, :priority, :normal)
-    metadata = Keyword.get(opts, :metadata, %{})
+  def enqueue({module, function, args}, opts \\ [])
+      when is_atom(module) and is_atom(function) and is_list(args) do
+    # Catch typos at enqueue time — a bad spec would otherwise be persisted
+    # and fail on every retry attempt.
+    if Code.ensure_loaded?(module) and function_exported?(module, function, length(args)) do
+      priority = Keyword.get(opts, :priority, :normal)
+      metadata = Keyword.get(opts, :metadata, %{})
+      max_attempts = Keyword.get(opts, :max_attempts, get_max_retries())
 
-    GenServer.cast(__MODULE__, {:enqueue, email_fn, priority, metadata})
+      if EmailQueueJob.valid_priority?(to_string(priority)) do
+        spec = {module, function, args, to_string(priority), metadata, max_attempts}
+        GenServer.call(__MODULE__, {:enqueue, spec}, 10_000)
+      else
+        {:error, {:invalid_priority, priority}}
+      end
+    else
+      {:error, {:undefined_function, module, function, length(args)}}
+    end
   end
 
   @doc """
-  Get current queue statistics.
+  Get current queue statistics (in-memory counters since boot + DB counts).
   """
   def stats do
     GenServer.call(__MODULE__, :stats)
   end
 
   @doc """
-  Clear the queue (useful for testing or maintenance).
+  Clear all queued (not yet sent) jobs. Failed jobs are kept for inspection.
   """
   def clear_queue do
     GenServer.call(__MODULE__, :clear_queue)
@@ -89,15 +125,16 @@ defmodule Voile.Notifications.EmailQueue do
 
   @impl true
   def init(_opts) do
-    Logger.info("Email queue started with delay: #{get_delay()}ms")
+    Logger.info("Email queue started with delay: #{get_delay()}ms (durable, DB-backed)")
+
+    # A crash mid-send can leave rows in "processing" — requeue them.
+    recover_stuck_jobs()
 
     state = %{
-      queue: :queue.new(),
       processing: false,
       paused: false,
       current_job: nil,
       current_ref: nil,
-      retry_timers: [],
       stats: %{
         sent: 0,
         failed: 0,
@@ -106,47 +143,33 @@ defmodule Voile.Notifications.EmailQueue do
       }
     }
 
+    state = maybe_start_processing(state)
     {:ok, state}
   end
 
   @impl true
-  def handle_cast({:enqueue, email_fn, priority, metadata}, state) do
-    current_size = :queue.len(state.queue)
-    max_size = get_max_queue_size()
+  def handle_call(
+        {:enqueue, {module, function, args, priority, metadata, max_attempts}},
+        _from,
+        state
+      ) do
+    # Backpressure: refuse new jobs when the queued backlog is at capacity
+    if Repo.aggregate(queued_query(), :count, :id) >= get_max_queue_size() do
+      Logger.warning("Email queue full (#{get_max_queue_size()} queued), dropping job")
 
-    if current_size >= max_size do
-      Logger.warning("Email queue full (#{current_size}/#{max_size}), dropping email")
-
-      {:noreply, %{state | stats: update_stats(state.stats, :dropped, 1)}}
+      {:reply, {:error, :queue_full}, %{state | stats: update_stats(state.stats, :dropped, 1)}}
     else
-      job = %{
-        id: generate_job_id(),
-        email_fn: email_fn,
-        priority: priority,
-        metadata: metadata,
-        retries: 0,
-        max_retries: get_max_retries(),
-        enqueued_at: DateTime.utc_now()
-      }
-
-      new_queue = enqueue_job(state.queue, job)
-
-      Logger.debug(
-        "Email queued: #{job.id} (priority: #{priority}, queue size: #{:queue.len(new_queue)})"
-      )
-
-      new_state = %{state | queue: new_queue}
-      new_state = maybe_start_processing(new_state)
-
-      {:noreply, new_state}
+      do_enqueue({module, function, args, priority, metadata, max_attempts}, state)
     end
   end
 
   @impl true
   def handle_call(:stats, _from, state) do
+    queued_count = Repo.aggregate(queued_query(), :count, :id)
+
     stats =
       state.stats
-      |> Map.put(:queue_size, :queue.len(state.queue))
+      |> Map.put(:queue_size, queued_count)
       |> Map.put(:paused, state.paused)
 
     {:reply, stats, state}
@@ -154,20 +177,16 @@ defmodule Voile.Notifications.EmailQueue do
 
   @impl true
   def handle_call(:clear_queue, _from, state) do
-    # Cancel all pending retry timers to prevent race condition
-    Enum.each(state.retry_timers, &Process.cancel_timer/1)
+    # Cancel pending safety timers to prevent a stale timeout firing later
+    if state.current_ref, do: Process.cancel_timer(state.current_ref)
 
-    Logger.warning("Email queue cleared")
+    {count, _} =
+      from(j in EmailQueueJob, where: j.status == "queued")
+      |> Repo.update_all(set: [status: "failed", last_error: "Cleared by operator"])
 
-    new_state = %{
-      state
-      | queue: :queue.new(),
-        processing: false,
-        current_job: nil,
-        current_ref: nil,
-        retry_timers: []
-    }
+    Logger.warning("Email queue cleared (#{count} jobs parked as failed)")
 
+    new_state = %{state | processing: false, current_job: nil, current_ref: nil}
     {:reply, :ok, new_state}
   end
 
@@ -180,34 +199,32 @@ defmodule Voile.Notifications.EmailQueue do
   @impl true
   def handle_call(:resume, _from, state) do
     Logger.info("Email queue resumed")
-    new_state = %{state | paused: false}
-    new_state = maybe_start_processing(new_state)
+    new_state = maybe_start_processing(%{state | paused: false})
     {:reply, :ok, new_state}
   end
 
-  # Process next email from the queue — spawns a Task (non-blocking)
+  # Process next persisted job — spawns a Task (non-blocking)
   @impl true
   def handle_info(:process_next, state) do
     if state.paused do
       {:noreply, %{state | processing: false}}
     else
-      case :queue.out(state.queue) do
-        {{:value, job}, new_queue} ->
+      case next_job() do
+        nil ->
+          {:noreply, %{state | processing: false}}
+
+        job ->
           ref = make_ref()
           spawn_send_task(job, ref)
 
           Logger.info(
-            "Processing email job: #{job.id} (attempt #{job.retries + 1}/#{job.max_retries + 1})"
+            "Processing email job: #{job.id} #{job.module}.#{job.function} (attempt #{job.attempts + 1}/#{job.max_attempts + 1})"
           )
 
           # Safety timeout in case the Task hangs
           Process.send_after(self(), {:email_timeout, ref}, @send_timeout_ms)
 
-          {:noreply,
-           %{state | queue: new_queue, processing: true, current_job: job, current_ref: ref}}
-
-        {:empty, _} ->
-          {:noreply, %{state | processing: false}}
+          {:noreply, %{state | processing: true, current_job: job, current_ref: ref}}
       end
     end
   end
@@ -216,11 +233,11 @@ defmodule Voile.Notifications.EmailQueue do
   @impl true
   def handle_info({:email_result, ref, result}, %{current_ref: ref} = state) do
     job = state.current_job
-
     state = %{state | current_job: nil, current_ref: nil}
 
     case result do
       :ok ->
+        Repo.delete!(job)
         Logger.info("Email sent successfully: #{job.id}")
         new_stats = update_stats(state.stats, :sent, 1)
         schedule_next_processing()
@@ -248,12 +265,10 @@ defmodule Voile.Notifications.EmailQueue do
   # Stale timeout
   def handle_info({:email_timeout, _stale_ref}, state), do: {:noreply, state}
 
-  # Retry job re-enters the queue
+  # Retry: the failed row is already back in "queued" — just keep draining
   @impl true
-  def handle_info({:retry_job, job}, state) do
-    new_queue = enqueue_job(state.queue, job)
-    new_state = %{state | queue: new_queue}
-    new_state = maybe_start_processing(new_state)
+  def handle_info(:retry_tick, state) do
+    new_state = maybe_start_processing(state)
     {:noreply, new_state}
   end
 
@@ -262,17 +277,70 @@ defmodule Voile.Notifications.EmailQueue do
 
   # Private Functions
 
-  defp enqueue_job(queue, job) do
-    :queue.in(job, queue)
+  defp do_enqueue({module, function, args, priority, metadata, max_attempts}, state) do
+    encoded = Jason.encode!(args)
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    attrs = %{
+      module: Atom.to_string(module),
+      function: Atom.to_string(function),
+      args_json: encoded,
+      priority: priority,
+      status: "queued",
+      attempts: 0,
+      max_attempts: max_attempts,
+      metadata: metadata,
+      enqueued_at: now
+    }
+
+    case %EmailQueueJob{} |> EmailQueueJob.changeset(attrs) |> Repo.insert() do
+      {:ok, job} ->
+        Logger.debug("Email job persisted: #{job.id} (#{module}.#{function})")
+        new_state = maybe_start_processing(state)
+        {:reply, {:ok, job}, new_state}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        Logger.error("Email job rejected: #{inspect(changeset.errors)}")
+        {:reply, {:error, changeset}, state}
+    end
+  end
+
+  defp next_job do
+    # Single drain process — a plain ordered select is sufficient
+    queued_query()
+    |> Repo.one()
+  end
+
+  defp queued_query do
+    from(j in EmailQueueJob,
+      where: j.status == "queued",
+      order_by: [
+        asc:
+          fragment(
+            "CASE WHEN ? = 'high' THEN 0 WHEN ? = 'normal' THEN 1 ELSE 2 END",
+            j.priority,
+            j.priority
+          ),
+        asc: j.enqueued_at,
+        asc: j.id
+      ],
+      limit: 1
+    )
   end
 
   defp maybe_start_processing(state) do
-    if not state.processing and not state.paused and :queue.len(state.queue) > 0 do
+    if not state.processing and not state.paused and has_queued_jobs?() do
       schedule_next_processing(0)
       %{state | processing: true}
     else
       state
     end
+  end
+
+  defp has_queued_jobs? do
+    Repo.aggregate(queued_query(), :count, :id) > 0
+  rescue
+    _ -> false
   end
 
   defp schedule_next_processing(delay \\ nil) do
@@ -281,59 +349,88 @@ defmodule Voile.Notifications.EmailQueue do
   end
 
   defp spawn_send_task(job, ref) do
-    email_fn = job.email_fn
-
     Task.Supervisor.start_child(Voile.TaskSupervisor, fn ->
-      result =
-        try do
-          case email_fn.() do
-            {:ok, _result} -> :ok
-            {:error, reason} -> {:error, reason}
-            other -> {:error, other}
-          end
-        rescue
-          error ->
-            {:error, Exception.message(error)}
-        catch
-          kind, reason ->
-            {:error, {kind, reason}}
-        end
-
+      result = run_job(job)
       send(__MODULE__, {:email_result, ref, result})
     end)
   end
 
-  defp handle_job_failure(state, job, reason) do
-    if job.retries < job.max_retries do
-      updated_job = %{job | retries: job.retries + 1}
-      new_stats = update_stats(state.stats, :retried, 1)
+  # Re-materialize and run the persisted {module, function, args} action
+  defp run_job(job) do
+    args = Jason.decode!(job.args_json)
+    module = String.to_existing_atom(job.module)
+    function = String.to_existing_atom(job.function)
 
-      Logger.info(
-        "Scheduling retry for job: #{job.id} (attempt #{updated_job.retries + 1}/#{updated_job.max_retries + 1})"
-      )
-
-      timer_ref = Process.send_after(self(), {:retry_job, updated_job}, @retry_delay)
-
-      schedule_next_processing()
-
-      {:noreply, %{state | stats: new_stats, retry_timers: [timer_ref | state.retry_timers]}}
-    else
-      Logger.error(
-        "Email permanently failed after #{job.retries} retries: #{job.id}, reason: #{inspect(reason)}"
-      )
-
-      new_stats = update_stats(state.stats, :failed, 1)
-      schedule_next_processing()
-      {:noreply, %{state | stats: new_stats}}
-    end
+    apply(module, function, args)
+    |> normalize_result()
+  rescue
+    error -> {:error, Exception.message(error)}
+  catch
+    kind, reason -> {:error, {kind, reason}}
   end
+
+  defp normalize_result({:ok, _result}), do: :ok
+  defp normalize_result(:ok), do: :ok
+  defp normalize_result({:error, reason}), do: {:error, reason}
+  defp normalize_result(other), do: {:error, other}
+
+  # Rows stuck in "processing" after a crash/deploy go back to "queued"
+  @doc false
+  def recover_stuck_jobs do
+    {count, _} =
+      from(j in EmailQueueJob, where: j.status == "processing")
+      |> Repo.update_all(set: [status: "queued"])
+
+    if count > 0 do
+      Logger.warning("Requeued #{count} email job(s) stuck in processing state")
+    end
+
+    :ok
+  end
+
+  defp handle_job_failure(state, job, reason) do
+    new_attempts = job.attempts + 1
+    error_message = humanize_reason(reason)
+
+    # Re-fetch: the row may have been cleared/parked while the send ran.
+    # Never crash the GenServer over bookkeeping.
+    with %EmailQueueJob{} = current <- Repo.get(EmailQueueJob, job.id) do
+      changes =
+        if new_attempts > job.max_attempts do
+          # Park permanently — visible in the DB for inspection
+          Logger.error(
+            "Email permanently failed after #{job.attempts} retries: #{job.id} #{job.module}.#{job.function}, reason: #{inspect(reason)}"
+          )
+
+          %{status: "failed", attempts: new_attempts, last_error: error_message}
+        else
+          # Keep the row queued; the retry delay is applied via the retry tick
+          Logger.info(
+            "Scheduling retry for job: #{job.id} (attempt #{new_attempts + 1}/#{job.max_attempts + 1})"
+          )
+
+          Process.send_after(self(), :retry_tick, @retry_delay)
+
+          %{status: "queued", attempts: new_attempts, last_error: error_message}
+        end
+
+      current
+      |> EmailQueueJob.changeset(changes)
+      |> Repo.update()
+    end
+
+    stat_key = if new_attempts > job.max_attempts, do: :failed, else: :retried
+    new_stats = update_stats(state.stats, stat_key, 1)
+    schedule_next_processing()
+    {:noreply, %{state | stats: new_stats}}
+  end
+
+  defp humanize_reason(:timeout), do: "Timed out after #{@send_timeout_ms}ms"
+  defp humanize_reason(reason) when is_binary(reason), do: reason
+  defp humanize_reason(reason), do: inspect(reason)
 
   defp update_stats(stats, key, increment) do
     Map.update(stats, key, increment, &(&1 + increment))
-  end
-
-  defp generate_job_id do
-    "email_#{:erlang.unique_integer([:positive])}"
   end
 
   defp get_delay do

@@ -32,7 +32,7 @@ defmodule Voile.Schema.Catalog.CollectionSchemaTest do
       options = Collection.collection_type_options()
 
       assert is_list(options)
-      assert length(options) > 0
+      assert options != []
 
       Enum.each(options, fn {label, value} ->
         assert is_binary(label)

@@ -21,10 +21,10 @@ defmodule Voile.Task.LoanReminderScheduler do
   alias Voile.Repo
 
   @default_reminder_days [3, 1]
-  # Run every day at 8 AM (in milliseconds)
-  @default_interval 24 * 60 * 60 * 1000
-  # Run 5 minutes after start (for first run)
-  @initial_delay 5 * 60 * 1000
+  # Daily schedule: the local (WIB) hour the reminder check should run at.
+  # Configurable via config :voile, :loan_reminder_hour, 8
+  @default_hour 8
+  @library_timezone "Asia/Jakarta"
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -32,8 +32,9 @@ defmodule Voile.Task.LoanReminderScheduler do
 
   @impl true
   def init(_opts) do
-    # Schedule the first check after a short delay
-    schedule_next_check(@initial_delay)
+    # Anchor to wall-clock time: fire at the configured local hour, then
+    # re-anchor after every run so restarts never drift the schedule.
+    schedule_next_check()
     {:ok, %{last_run: nil}}
   end
 
@@ -43,14 +44,14 @@ defmodule Voile.Task.LoanReminderScheduler do
 
     try do
       send_loan_reminders()
-      schedule_next_check()
       {:noreply, %{state | last_run: DateTime.utc_now()}}
     rescue
       error ->
         Logger.error("Error in loan reminder scheduler: #{inspect(error)}")
-        # Still schedule next check even if current one fails
-        schedule_next_check()
         {:noreply, state}
+    after
+      # Always re-anchor, even if the run raised
+      schedule_next_check()
     end
   end
 
@@ -140,9 +141,11 @@ defmodule Voile.Task.LoanReminderScheduler do
     if is_nil(member) do
       Logger.warning("Member not found: #{member_id}")
     else
-      # Queue email instead of sending immediately
+      # Queue email instead of sending immediately — the durable queue
+      # stores IDs only; the email module re-materializes at send time
       EmailQueue.enqueue(
-        fn -> LoanReminderEmail.send_reminder_email(member, transactions, days_before_due) end,
+        {LoanReminderEmail, :send_reminder_email_by_ids,
+         [member_id, Enum.map(transactions, & &1.id), days_before_due]},
         metadata: %{
           member_id: member_id,
           type: :reminder,
@@ -177,7 +180,8 @@ defmodule Voile.Task.LoanReminderScheduler do
     else
       # Queue overdue email instead of sending immediately
       EmailQueue.enqueue(
-        fn -> LoanReminderEmail.send_overdue_email(member, transactions) end,
+        {LoanReminderEmail, :send_overdue_email_by_ids,
+         [member_id, Enum.map(transactions, & &1.id)]},
         # Overdue emails are high priority
         priority: :high,
         metadata: %{
@@ -200,15 +204,39 @@ defmodule Voile.Task.LoanReminderScheduler do
   end
 
   defp schedule_next_check(delay \\ nil) do
-    interval = delay || get_check_interval()
+    # Wall-clock anchor: delay defaults to the milliseconds until the next
+    # occurrence of the configured hour in the library's timezone. The
+    # explicit-delay form is kept for tests/manual triggers.
+    interval = delay || ms_until_next_run()
     Process.send_after(self(), :check_reminders, interval)
+  end
+
+  # Public so tests can exercise the anchoring math without a GenServer.
+  @doc false
+  def ms_until_next_run(now \\ DateTime.utc_now(), hour \\ nil, timezone \\ nil) do
+    hour = hour || get_run_hour()
+    timezone = timezone || @library_timezone
+
+    now_local = DateTime.shift_zone!(now, timezone)
+    today_run = DateTime.new!(DateTime.to_date(now_local), Time.new!(hour, 0, 0), timezone)
+
+    next_local =
+      if DateTime.compare(now_local, today_run) in [:gt, :eq] do
+        # Today's slot already passed — target tomorrow
+        DateTime.add(today_run, 24 * 60 * 60, :second)
+      else
+        today_run
+      end
+
+    next_utc = DateTime.shift_zone!(next_local, "Etc/UTC")
+    max(DateTime.diff(next_utc, now, :millisecond), 1000)
   end
 
   defp get_reminder_days do
     Application.get_env(:voile, :loan_reminder_days, @default_reminder_days)
   end
 
-  defp get_check_interval do
-    Application.get_env(:voile, :loan_reminder_interval, @default_interval)
+  defp get_run_hour do
+    Application.get_env(:voile, :loan_reminder_hour, @default_hour)
   end
 end

@@ -167,7 +167,7 @@ defmodule VoileWeb.Users.Role.ManageLive do
     case PermissionManager.create_role(role_params) do
       {:ok, role} ->
         # Assign permissions to the new role
-        if length(permission_ids) > 0 do
+        if permission_ids != [] do
           permission_ids
           |> Enum.map(&String.to_integer/1)
           |> Enum.each(fn permission_id ->
@@ -511,10 +511,11 @@ defmodule VoileWeb.Users.Role.ManageLive do
   defp search_roles(query) do
     import Ecto.Query
 
+    # One extra query for all permissions instead of a preload per role
     Voile.Schema.Accounts.Role
     |> where([r], ilike(r.name, ^"%#{query}%") or ilike(r.description, ^"%#{query}%"))
     |> Voile.Repo.all()
-    |> Enum.map(&Voile.Repo.preload(&1, :permissions))
+    |> Voile.Repo.preload(:permissions)
   end
 
   defp count_users_with_role(role_id) do

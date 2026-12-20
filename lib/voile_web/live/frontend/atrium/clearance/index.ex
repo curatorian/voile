@@ -22,8 +22,6 @@ defmodule VoileWeb.Frontend.Atrium.Clearance.Index do
     institution_phone = get_phone_info && get_phone_info.setting_value
     institution_email = get_email_info && get_email_info.setting_value
 
-    dbg(institution_phone: institution_phone, institution_email: institution_email)
-
     socket =
       cond do
         not clearance_enabled ->

@@ -7,6 +7,8 @@ defmodule Voile.Schema.Catalog do
   alias Voile.Repo
   alias Voile.Utils.CollectionLogger
 
+  require Logger
+
   alias Voile.Schema.Catalog.{
     Collection,
     Item,
@@ -1496,10 +1498,7 @@ defmodule Voile.Schema.Catalog do
   Remove and nilify the thumbnail of an existing collection.
   """
 
-  def remove_thumbnail(%Collection{id: nil} = collection) do
-    dbg(collection)
-    {:error, :not_persisted}
-  end
+  def remove_thumbnail(%Collection{id: nil}), do: {:error, :not_persisted}
 
   def remove_thumbnail(%Collection{} = collection) do
     # Optional: delete file if needed
@@ -2763,7 +2762,7 @@ defmodule Voile.Schema.Catalog do
 
       {:error, reason} ->
         # Log the error but still try to delete the database record
-        IO.inspect("Failed to delete file #{attachment.file_path}: #{inspect(reason)}")
+        Logger.warning("Failed to delete file #{attachment.file_path}: #{inspect(reason)}")
         Repo.delete(attachment)
     end
   end

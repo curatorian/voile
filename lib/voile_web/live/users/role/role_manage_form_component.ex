@@ -146,7 +146,7 @@ defmodule VoileWeb.Users.Role.ManageLive.FormComponent do
     case PermissionManager.create_role(role_params) do
       {:ok, role} ->
         # Assign permissions to the new role
-        if length(permission_ids) > 0 do
+        if permission_ids != [] do
           permission_ids
           |> Enum.map(&String.to_integer/1)
           |> Enum.each(fn permission_id ->

@@ -306,7 +306,7 @@ defmodule Voile.Migration.MasterImporter do
       batch
       |> Enum.map(fn {creator_data, _line_num} -> creator_data end)
 
-    if length(creators_data) > 0 do
+    if creators_data != [] do
       try do
         {count, _} =
           Repo.insert_all(Creator, creators_data, on_conflict: :nothing, returning: false)
@@ -331,7 +331,7 @@ defmodule Voile.Migration.MasterImporter do
       batch
       |> Enum.map(fn {publisher_data, _line_num} -> publisher_data end)
 
-    if length(publishers_data) > 0 do
+    if publishers_data != [] do
       try do
         {count, _} =
           Repo.insert_all(Publishers, publishers_data, on_conflict: :nothing, returning: false)

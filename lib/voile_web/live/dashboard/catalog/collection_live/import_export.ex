@@ -1014,16 +1014,21 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.ImportExport do
           end
       end
 
-    rows = Repo.all(query)
+    # Stream rows in bounded batches — large catalogs never load all
+    # collections (with their items) at once.
+    {:ok, data_rows} =
+      Repo.transaction(
+        fn ->
+          query
+          |> Repo.stream(max_rows: 500)
+          |> Stream.map(&collection_to_csv_row/1)
+          |> Stream.map(&Voile.Utils.CsvFormulaGuard.defuse_row/1)
+          |> Enum.to_list()
+        end,
+        timeout: :infinity
+      )
 
-    header_row = @csv_headers
-
-    data_rows =
-      rows
-      |> Enum.map(&collection_to_csv_row/1)
-      |> Enum.map(&Voile.Utils.CsvFormulaGuard.defuse_row/1)
-
-    ([header_row] ++ data_rows)
+    ([@csv_headers] ++ data_rows)
     |> NimbleCSV.RFC4180.dump_to_iodata()
     |> IO.iodata_to_binary()
   end

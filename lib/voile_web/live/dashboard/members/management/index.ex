@@ -636,12 +636,28 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
       else
         case Accounts.admin_update_user(socket.assigns.member, user_params) do
           {:ok, user} ->
-            # Update role assignments
-            update_user_roles(user, normalized_role_ids, socket.assigns.current_scope.user.id)
+            # Update role assignments — partial RBAC failures must be
+            # visible, not silently swallowed
+            flash =
+              case update_user_roles(
+                     user,
+                     normalized_role_ids,
+                     socket.assigns.current_scope.user.id
+                   ) do
+                :ok ->
+                  {:info, gettext("Member updated successfully")}
+
+                {:error, failed_role_ids} ->
+                  {:error,
+                   gettext(
+                     "Member updated, but %{count} role assignment(s) failed and were not applied.",
+                     count: length(failed_role_ids)
+                   )}
+              end
 
             socket =
               socket
-              |> put_flash(:info, gettext("Member updated successfully"))
+              |> put_flash(elem(flash, 0), elem(flash, 1))
               |> push_patch(to: ~p"/manage/members/management")
 
             {:noreply, socket}
@@ -700,12 +716,28 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
       else
         case Accounts.register_user(user_params) do
           {:ok, user} ->
-            # Assign roles to new user
-            update_user_roles(user, normalized_role_ids, socket.assigns.current_scope.user.id)
+            # Assign roles to new user — partial RBAC failures must be
+            # visible, not silently swallowed
+            flash =
+              case update_user_roles(
+                     user,
+                     normalized_role_ids,
+                     socket.assigns.current_scope.user.id
+                   ) do
+                :ok ->
+                  {:info, gettext("Member created successfully")}
+
+                {:error, failed_role_ids} ->
+                  {:error,
+                   gettext(
+                     "Member created, but %{count} role assignment(s) failed and were not applied.",
+                     count: length(failed_role_ids)
+                   )}
+              end
 
             socket =
               socket
-              |> put_flash(:info, gettext("Member created successfully"))
+              |> put_flash(elem(flash, 0), elem(flash, 1))
               |> push_patch(to: ~p"/manage/members/management")
 
             {:noreply, socket}
@@ -1093,7 +1125,9 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
     Map.put(params, "groups", groups)
   end
 
-  # Helper to update user roles
+  # Helper to update user roles. Returns :ok when every assignment applied,
+  # or {:error, failed_role_ids} listing the role ids that could not be
+  # applied — callers must surface this instead of reporting blanket success.
   defp update_user_roles(user, role_ids, assigned_by_id) do
     alias VoileWeb.Auth.Authorization
 
@@ -1131,25 +1165,24 @@ defmodule VoileWeb.Dashboard.Members.Management.Index do
         Authorization.revoke_role(user.id, role_id)
       end)
 
-    # Check for errors
-    add_errors = Enum.filter(add_results, fn result -> match?({:error, _}, result) end)
+    failed_role_ids =
+      (Enum.zip(Enum.to_list(roles_to_add), add_results) ++
+         Enum.zip(Enum.to_list(roles_to_remove), remove_results))
+      |> Enum.filter(fn {_role_id, result} -> match?({:error, _}, result) end)
+      |> Enum.map(fn {role_id, _result} -> role_id end)
 
-    remove_errors =
-      Enum.filter(remove_results, fn result ->
-        case result do
-          {:error, _} -> true
-          _ -> false
-        end
-      end)
+    cond do
+      failed_role_ids == [] ->
+        :ok
 
-    if add_errors != [] or remove_errors != [] do
-      require Logger
+      true ->
+        require Logger
 
-      Logger.error(
-        "Failed to update user roles for user #{user.id}: add_errors=#{inspect(add_errors)}, remove_errors=#{inspect(remove_errors)}"
-      )
+        Logger.error(
+          "Failed to update user roles for user #{user.id}: failed_role_ids=#{inspect(failed_role_ids)}"
+        )
+
+        {:error, failed_role_ids}
     end
-
-    :ok
   end
 end

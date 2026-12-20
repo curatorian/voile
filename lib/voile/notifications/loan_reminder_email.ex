@@ -6,9 +6,60 @@ defmodule Voile.Notifications.LoanReminderEmail do
 
   import Swoosh.Email
 
+  # `from/2` exists in both Swoosh.Email and Ecto.Query — keep Swoosh's
+  # import for email construction and require Ecto's macro explicitly for
+  # the ID-based query helpers below.
+  require Ecto.Query
+
   alias Voile.Mailer
+  alias Voile.Repo
   alias Voile.Schema.Accounts.User
+  alias Voile.Schema.Library.Transaction
   alias VoileWeb.EmailComponent.Template
+
+  @doc """
+  ID-based variants used by the durable EmailQueue: the queue stores only
+  JSON-serializable IDs, so these functions re-materialize the member and
+  transactions at send time and delegate to the struct-based functions.
+  """
+  def send_reminder_email_by_ids(member_id, transaction_ids, days_before_due) do
+    with {:ok, member, transactions} <- load_member_transactions(member_id, transaction_ids) do
+      send_reminder_email(member, transactions, days_before_due)
+    end
+  end
+
+  def send_overdue_email_by_ids(member_id, transaction_ids) do
+    with {:ok, member, transactions} <- load_member_transactions(member_id, transaction_ids) do
+      send_overdue_email(member, transactions)
+    end
+  end
+
+  def send_manual_reminder_by_ids(member_id, transaction_ids) do
+    with {:ok, member, transactions} <- load_member_transactions(member_id, transaction_ids) do
+      send_manual_reminder(member, transactions)
+    end
+  end
+
+  defp load_member_transactions(member_id, transaction_ids) do
+    transactions =
+      Ecto.Query.from(t in Transaction,
+        where: t.id in ^transaction_ids,
+        preload: [:member, :item, item: [:collection]]
+      )
+      |> Repo.all()
+
+    member =
+      case Enum.find(transactions, fn t -> t.member_id == member_id end) do
+        %{member: m} when not is_nil(m) -> m
+        _ -> Voile.Schema.Accounts.get_user(member_id)
+      end
+
+    cond do
+      transaction_ids == [] or transactions == [] -> {:error, :no_transactions}
+      is_nil(member) -> {:error, :no_member}
+      true -> {:ok, member, transactions}
+    end
+  end
 
   @doc """
   Sends a loan reminder email to a member.
@@ -19,7 +70,7 @@ defmodule Voile.Notifications.LoanReminderEmail do
   - days_before_due: Number of days before due date (e.g., 3 or 1)
   """
   def send_reminder_email(%User{} = member, transactions, days_before_due)
-      when is_list(transactions) and length(transactions) > 0 do
+      when is_list(transactions) and transactions != [] do
     email =
       new()
       |> to({member.fullname || member.email, member.email})
@@ -38,7 +89,7 @@ defmodule Voile.Notifications.LoanReminderEmail do
   Sends an overdue notification email to a member.
   """
   def send_overdue_email(%User{} = member, transactions)
-      when is_list(transactions) and length(transactions) > 0 do
+      when is_list(transactions) and transactions != [] do
     email =
       new()
       |> to({member.fullname || member.email, member.email})
@@ -58,7 +109,7 @@ defmodule Voile.Notifications.LoanReminderEmail do
   Used by librarians to manually send reminders.
   """
   def send_manual_reminder(%User{} = member, transactions)
-      when is_list(transactions) and length(transactions) > 0 do
+      when is_list(transactions) and transactions != [] do
     # Calculate earliest due date (most urgent item)
     earliest_days_until_due =
       transactions

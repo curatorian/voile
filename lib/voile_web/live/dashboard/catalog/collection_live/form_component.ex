@@ -1287,8 +1287,6 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.FormComponent do
         |> put_flash(:error, gettext("Please fill in all required fields."))
         |> assign(:form, to_form(changeset, action: :validate))
 
-      dbg(changeset)
-
       {:noreply, socket}
     end
   end

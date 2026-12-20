@@ -171,7 +171,7 @@ defmodule Voile.Migration.Validator do
       )
       |> Repo.all()
 
-    if length(duplicate_emails) > 0 do
+    if duplicate_emails != [] do
       IO.puts("⚠️  Duplicate emails found:")
 
       Enum.each(duplicate_emails, fn {email, count} ->
@@ -190,7 +190,7 @@ defmodule Voile.Migration.Validator do
       )
       |> Repo.all()
 
-    if length(duplicate_usernames) > 0 do
+    if duplicate_usernames != [] do
       IO.puts("⚠️  Duplicate usernames found:")
 
       Enum.each(duplicate_usernames, fn {username, count} ->
@@ -330,7 +330,7 @@ defmodule Voile.Migration.Validator do
       )
       |> Repo.all()
 
-    if length(staff_users) > 0 do
+    if staff_users != [] do
       IO.puts("Sample Staff Users:")
 
       Enum.each(staff_users, fn {username, email, role, last_login} ->
@@ -356,7 +356,7 @@ defmodule Voile.Migration.Validator do
       )
       |> Repo.all()
 
-    if length(members_with_profiles) > 0 do
+    if members_with_profiles != [] do
       IO.puts("\nSample Members with Profiles:")
 
       Enum.each(members_with_profiles, fn {username, email, member_type, phone, org} ->
@@ -376,7 +376,7 @@ defmodule Voile.Migration.Validator do
       )
       |> Repo.all()
 
-    if length(collections_with_items) > 0 do
+    if collections_with_items != [] do
       IO.puts("\nSample Collections with Item Counts:")
 
       Enum.each(collections_with_items, fn {title, item_count} ->

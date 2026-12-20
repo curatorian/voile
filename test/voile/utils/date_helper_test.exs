@@ -320,7 +320,7 @@ defmodule Voile.Utils.DateHelperTest do
       countries = DateHelper.supported_countries()
 
       assert is_list(countries)
-      assert length(countries) > 0
+      assert countries != []
 
       Enum.each(countries, fn country ->
         assert Map.has_key?(country, :code)

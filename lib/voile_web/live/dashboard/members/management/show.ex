@@ -526,8 +526,6 @@ defmodule VoileWeb.Dashboard.Members.Management.Show do
       form_params =
         (socket.assigns.edit_form.params || %{}) |> Map.put("user_image", uploaded_path)
 
-      dbg(uploaded_path)
-
       socket =
         socket
         |> assign(:edit_form, %{socket.assigns.edit_form | params: form_params})

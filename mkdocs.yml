@@ -194,6 +194,7 @@ nav:
   - Reference:
       - Quick Reference: reference/quick-reference.md
       - HTML Sanitization: reference/html-sanitization.md
+      - API Docs Tooling: reference/api-docs-tooling.md
       - Implementation Summary: reference/implementation-summary.md
       - Migration Guide: reference/migration-guide.md
       - Migration Analysis: reference/migration-analysis.md

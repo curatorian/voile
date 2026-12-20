@@ -111,6 +111,28 @@ the old container keeps serving traffic.
 
 ## Version-Agnostic Release App Directory
 
+### Pulling versioned images from GHCR (CI-built)
+
+Every version tag triggers a registry build — no local image build needed on
+the server:
+
+```bash
+# One-time per release: tag and push from the dev machine
+git tag v0.1.58 && git push origin v0.1.58
+
+# On the server: pull the exact version (plus 0.1 minor and latest)
+podman pull ghcr.io/curatorian/voile:0.1.58
+```
+
+The workflow (`.github/workflows/release-image.yml`) fails if the tag version
+does not match `@version` in `mix.exs`, so an image can never ship with a
+mismatched release version. Each push also tags `major.minor` and `latest`.
+To mirror the image to quay.io instead, add `REGISTRY_SECRET`-style
+login steps in the workflow and swap the `images:` value — the build and
+tagging steps are registry-agnostic.
+
+### Local (release-app directory resolution)
+
 Since **v0.1.50**, all deploy/update/manage scripts resolve the release's
 actual app directory from the image instead of hardcoding
 `/app/lib/voile-<version>`:

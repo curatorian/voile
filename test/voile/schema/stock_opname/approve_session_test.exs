@@ -579,7 +579,7 @@ defmodule Voile.Schema.StockOpname.ApproveSessionTest do
           _ -> false
         end)
 
-      assert length(progress_messages) > 0
+      assert progress_messages != []
 
       # The final message should be :session_approved
       assert {:session_approved, _} = List.last(messages)

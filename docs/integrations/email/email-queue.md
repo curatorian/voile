@@ -141,6 +141,20 @@ Different email types have different priorities:
 
 Higher priority emails are processed before lower priority ones.
 
+## Persistence
+
+Jobs are stored in the `lib_email_queue` table and reference the email
+action as `{module, function, args}` with JSON-serializable IDs — closures
+cannot survive a restart. This means:
+
+- **A deploy or crash never loses queued email** — rows marked `processing`
+  when the app died are re-queued on boot; `queued` rows are simply picked
+  up again by the new instance.
+- Failed jobs that exhaust their retries are parked with `status = 'failed'`
+  and a `last_error`, kept for inspection (`Voile.Notifications.EmailQueueJob`).
+- `clear_queue/0` parks queued jobs as `failed` with a "Cleared by operator"
+  error rather than deleting them.
+
 ## Logs
 
 The queue logs all activity. In production there is **no `/var/log/voile/error.log`** — Voile
@@ -149,10 +163,9 @@ logs structured JSON to stdout (`LoggerJSON.Formatters.GoogleCloud`, see
 log aggregator (e.g. OpenObserve), or `bin/voile remote`. Example output:
 
 ```text
-Email queue started with delay: 2000ms
-Email queued: email_12345 (priority: normal, queue size: 15)
-Processing email job: email_12345 (attempt 1/4)
-Email sent successfully: email_12345
+Email queue started with delay: 2000ms (durable, DB-backed)
+Processing email job: <uuid> Voile.Notifications.LoanReminderEmail.send_reminder_email_by_ids (attempt 1/4)
+Email sent successfully: <uuid>
 ```
 
 ## Troubleshooting
@@ -179,6 +192,14 @@ Email sent successfully: email_12345
    # or query the email entries in OpenObserve if log shipping is enabled
    ```
 
+4. **Inspect the persisted jobs directly** (requires psql/DBeaver access):
+   ```sql
+   SELECT module, function, status, attempts, last_error, updated_at
+   FROM lib_email_queue
+   ORDER BY updated_at DESC
+   LIMIT 20;
+   ```
+
 ### Too Many Failed Emails
 
 If `failed` count is high in stats:
@@ -187,6 +208,7 @@ If `failed` count is high in stats:
 2. **Verify network connectivity** to SMTP server
 3. **Check if being rate limited** by email provider
 4. **Increase delay** between emails
+5. **Inspect `last_error` on parked jobs** via the SQL above
 
 ### Queue Growing Too Large
 
@@ -204,7 +226,8 @@ If `queue_size` keeps growing:
    podman logs voile-app 2>&1 | grep -i "email"
    ```
 
-3. **Restart the application** if queue is stuck
+3. **Restart the application** if queue is stuck — queued jobs survive the
+   restart and processing resumes automatically
 
 ## Performance Tips
 
@@ -239,9 +262,11 @@ The scheduler automatically uses the queue:
 ```elixir
 # When scheduler runs, emails are queued, not sent immediately
 def send_member_reminder(member_id, transactions, days_before_due) do
-  # Email is queued here
+  # Email is queued here — the queue persists IDs only (JSON-serializable),
+  # and the email module re-materializes records at send time
   EmailQueue.enqueue(
-    fn -> LoanReminderEmail.send_reminder_email(member, transactions, days_before_due) end,
+    {LoanReminderEmail, :send_reminder_email_by_ids,
+     [member_id, Enum.map(transactions, & &1.id), days_before_due]},
     metadata: %{member_id: member_id, type: :reminder}
   )
   

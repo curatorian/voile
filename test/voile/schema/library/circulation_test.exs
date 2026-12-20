@@ -683,7 +683,7 @@ defmodule Voile.Schema.Library.CirculationTest do
 
       item_history = Circulation.get_item_history(item.id)
 
-      assert length(item_history) >= 1
+      assert item_history != []
       assert Enum.all?(item_history, fn ch -> ch.item_id == item.id end)
     end
 
@@ -693,7 +693,7 @@ defmodule Voile.Schema.Library.CirculationTest do
 
       member_history = Circulation.get_member_history(member.id)
 
-      assert length(member_history) >= 1
+      assert member_history != []
       assert Enum.all?(member_history, fn ch -> ch.member_id == member.id end)
     end
 

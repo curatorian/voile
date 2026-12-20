@@ -334,6 +334,13 @@ defmodule VoileWeb.UserAuthPaus do
     end
   end
 
+  # Public for tests — exercises the real user upsert/mapping logic without
+  # any network (the HTTP boundary lives in exchange_code_for_token and
+  # fetch_user_profile, which tests replace at the controller level).
+  @doc false
+  def make_user_from_paus(paus_user),
+    do: get_or_create_user_from_paus(paus_user)
+
   defp get_or_create_user_from_paus(paus_user) do
     # Top-level PAuS fields
     email = paus_user["email"]
@@ -374,7 +381,9 @@ defmodule VoileWeb.UserAuthPaus do
                 "#{existing.email} → #{email}"
             )
 
-            case Accounts.update_user(existing, %{email: email}) do
+            case existing
+                 |> Accounts.User.email_changeset(%{email: email})
+                 |> Repo.update() do
               {:ok, updated} ->
                 updated
 

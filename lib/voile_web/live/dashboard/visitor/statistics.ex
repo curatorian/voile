@@ -70,15 +70,11 @@ defmodule VoileWeb.Dashboard.Visitor.Statistics do
     # Only super admins can change node filter
     if socket.assigns.is_super_admin do
       node_id = String.to_integer(node_id)
-      IO.inspect(node_id, label: "Selected node_id")
 
       socket =
         socket
         |> assign(:selected_node_id, node_id)
         |> load_all_statistics()
-
-      IO.inspect(socket.assigns.today_stats, label: "Today stats after load")
-      IO.inspect(socket.assigns.month_stats, label: "Month stats after load")
 
       {:noreply, socket}
     else
@@ -181,19 +177,13 @@ defmodule VoileWeb.Dashboard.Visitor.Statistics do
     node_id = socket.assigns.selected_node_id
     page = socket.assigns.today_page || 1
 
-    IO.inspect(%{date: date, node_id: node_id}, label: "load_today_statistics params")
-
     from_datetime = DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
     to_datetime = DateTime.new!(date, ~T[23:59:59], "Etc/UTC")
 
     opts = [from_date: from_datetime, to_date: to_datetime]
     opts = if node_id, do: Keyword.put(opts, :node_id, node_id), else: opts
 
-    IO.inspect(opts, label: "Calling get_visitor_statistics with opts")
-
     stats = System.get_visitor_statistics(opts)
-
-    IO.inspect(stats.total_visitors, label: "Total visitors returned")
 
     # build pagination for rooms
     pagination = paginate_list(stats.by_room, page, @per_page)
@@ -209,8 +199,6 @@ defmodule VoileWeb.Dashboard.Visitor.Statistics do
     date = socket.assigns.selected_month
     node_id = socket.assigns.selected_node_id
 
-    IO.inspect(%{month: date, node_id: node_id}, label: "load_month_statistics params")
-
     first_day = Date.beginning_of_month(date)
     last_day = Date.end_of_month(date)
 
@@ -220,11 +208,7 @@ defmodule VoileWeb.Dashboard.Visitor.Statistics do
     opts = [from_date: from_datetime, to_date: to_datetime]
     opts = if node_id, do: Keyword.put(opts, :node_id, node_id), else: opts
 
-    IO.inspect(opts, label: "Month stats opts")
-
     stats = System.get_visitor_statistics(opts)
-
-    IO.inspect(stats.total_visitors, label: "Month total visitors returned")
 
     # pagination
     pagination = paginate_list(stats.by_room, socket.assigns.month_page || 1, @per_page)

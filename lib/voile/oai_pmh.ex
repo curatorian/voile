@@ -358,7 +358,7 @@ defmodule Voile.OaiPmh do
 
   defp admin_emails do
     email = System.get_setting_value("app_contact_email", nil)
-    fallback = Application.get_env(:voile, :oai_pmh_admin_email, "chrisnaadhip@gmail.com")
+    fallback = Application.get_env(:voile, :oai_pmh_admin_email, "contact@voile.id")
 
     if is_binary(email) and email != "" and email not in @placeholder_admin_emails do
       [email]

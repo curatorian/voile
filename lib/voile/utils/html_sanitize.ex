@@ -10,8 +10,6 @@ defmodule Voile.Utils.HtmlSanitize do
   previous `basic_html/1` behavior.
   """
 
-  import Floki, only: [parse_fragment: 1]
-
   # Text-level formatting and structural tags commonly produced by rich-text
   # editors. Anything not listed here is unwrapped (content kept).
   @allowed_tags ~w(

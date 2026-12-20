@@ -35,7 +35,7 @@ defmodule VoileWeb.Components.SearchWidget do
       socket =
         socket
         |> assign(:suggestions, suggestions)
-        |> assign(:show_suggestions, length(suggestions) > 0)
+        |> assign(:show_suggestions, suggestions != [])
         |> assign(:loading, false)
 
       {:noreply, socket}
@@ -81,7 +81,7 @@ defmodule VoileWeb.Components.SearchWidget do
       {:noreply,
        socket
        |> assign(:suggestions, suggestions)
-       |> assign(:show_suggestions, length(suggestions) > 0)
+       |> assign(:show_suggestions, suggestions != [])
        |> assign(:loading, false)}
     else
       {:noreply, socket}

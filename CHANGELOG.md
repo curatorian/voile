@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.58] - 2026-12-20
+
+Audit backlog implementation (items 1–12, 15–16 of the remediation backlog).
+
+### Security
+
+- **OAI-PMH admin email fallback neutralized** — the personal address hardcoded in `config/runtime.exs` and `lib/voile/oai_pmh.ex` is replaced by the neutral `contact@voile.id`; the `OAI_ADMIN_EMAIL` env override and the `app_contact_email` DB setting still take priority. The same personal address was removed from the dev-only Swagger spec metadata (`swagger_info/0`).
+
+### Fixed
+
+- **Swallowed role-update failures now surface** — the members-management save path reported "Member updated successfully" even when `Authorization.assign_role`/`revoke_role` failed (the errors were logged and discarded). `update_user_roles/3` now returns `{:error, failed_role_ids}` and the LiveView shows a failure flash ("Member updated, but N role assignment(s) failed") instead of a false success.
+- **PAuS email migration actually works now** — the SSO callback's silent email-migration step called `Accounts.update_user/2`, whose full changeset requires a password, so every migration attempt failed ("can't be blank") and was logged-and-ignored; imported gmail accounts were never migrated to institution emails. It now uses `User.email_changeset/3`. Covered by new PAuS user-resolution tests (identifier-first lookup, email migration, dedupe).
+- **Email-queue bookkeeping no longer crashes the queue** — `handle_job_failure` re-fetches the row before updating (a cleared/removed job no longer raises `Ecto.StaleEntryError` and kills the GenServer), and `enqueue/2` validates the `{module, function, arity}` at enqueue time so bad specs are rejected up front.
+
+### Added
+
+- **Durable email queue** — queued emails are persisted in a new `lib_email_queue` table (id, `{module, function, args_json}`, priority, status, attempts, metadata) instead of living in GenServer memory: a deploy or crash never loses queued mail. `enqueue/2` now takes a serializable `{module, function, args}` spec (closures cannot survive a restart); callers (`LoanReminderScheduler`, `LoanReminderLive`) pass ID-based email functions (`send_reminder_email_by_ids/3` etc.) that re-materialize records at send time. Failed jobs are parked with `status='failed'` + `last_error` for inspection; rows stuck in `processing` after a crash are re-queued on boot; `clear_queue/0` parks instead of deleting. Full test coverage (`test/voile/notifications/email_queue_test.exs`) + docs (`docs/integrations/email/email-queue.md`).
+- **Dialyzer in CI** — `mix dialyzer` gates NEW violations; the 31 known ones are pinned in `dialyzer.ignore-warnings.exs` (entries are `{file, warning_description}` tuples, line-independent — remove one when the code is fixed). CI caches the PLT (`priv/plts`, keyed by OTP/Elixir/lockfile). Verified locally: `Total errors: 31, Skipped: 31`.
+- **Credo warnings gate** — all 71 strict warnings fixed (dead `dbg`/`IO.inspect` calls removed, `length(x) > 0` → `x != []` everywhere, Xendit/auth Logger metadata keys registered in the dev console config). CI now gates on warnings (`mix credo --strict --min-priority high`); refactor/readability/design backlog remains advisory. `mix precommit` now also runs the test suite.
+- **Circulation + visitor test coverage** — API v1 smoke tests for the circulation endpoints (`/api/v1/circulation/:identifier{,/transactions,/fines}`), circulation transaction LiveView smoke tests (index/checkout/show, member-not-found flash), and visitor logs CSV export tests (auth, node scoping for non-super-admins, date window, search).
+- **API docs tooling evaluation** — `docs/reference/api-docs-tooling.md` documents the `phoenix_swagger` → `open_api_spex` migration plan (interim: keep the dev-only pin).
+
+### Changed
+
+- **Loan-reminder scheduler is wall-clock anchored** — instead of a fixed 24h interval that drifted with every restart (and sent at a different time each day), it now fires at the configured local hour (`config :voile, :loan_reminder_hour`, default 8 AM Asia/Jakarta) and re-anchors after every run; covered by `ms_until_next_run/4` unit tests across boundary cases.
+- **Plugin reactivation moved off the GenServer** — `PluginManager` rehydration first reflects DB statuses into ETS (instant), then runs `on_activate` for each active plugin in a supervised task reporting results back via messages: a slow/hanging plugin can no longer make the manager unresponsive to install/activate calls.
+- **Unbounded preloads trimmed** — the GLAM dashboard indexes no longer preload all items of 50 collections (the list isn't even rendered; totals come from aggregate queries); the member-list pagination count uses `Repo.aggregate` instead of loading and counting rows in memory; role search preloads permissions in one query instead of one query per role.
+- **Large exports stream** — the member CSV export and the collection CSV export use `Repo.stream(max_rows: 500)` inside a transaction, so exporting tens of thousands of rows no longer materializes every struct at once.
+- **Dependencies** — `barlix`, `qr_code` and `myxql` were audited and *kept*: both barcode/QR libraries are actively used for different outputs (Code128 label SVG vs clearance-letter QR), and `myxql` is required at runtime by the release-mode `Voile.Release.migrate --source mysql` SLiMS path. No dependency changes; documented in the changelog so the question doesn't get re-raised.
+
+---
+
 ## [0.1.57] - 2026-12-20
 
 ### Security

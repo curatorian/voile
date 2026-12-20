@@ -79,8 +79,6 @@ defmodule VoileWeb.LowSeverityFixesTest do
         conn.resp_headers
         |> Enum.find_value(fn {k, v} -> k == "content-disposition" && v end)
 
-      IO.inspect(conn.status, label: "DL STATUS")
-      IO.inspect(header, label: "DL HEADER")
       assert header
     end
   end

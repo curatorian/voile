@@ -196,7 +196,7 @@ defmodule Client.Storage.S3 do
     # Try to find bucket name in path and extract everything after it
     case String.split(uri.path || "", "/", trim: true) do
       # If bucket is in the path, extract everything after it
-      parts when is_list(parts) and length(parts) > 0 ->
+      parts when is_list(parts) and parts != [] ->
         case Enum.find_index(parts, &(&1 == bucket)) do
           nil ->
             # Bucket not in path, assume entire path is the key

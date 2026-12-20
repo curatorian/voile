@@ -673,8 +673,8 @@ defmodule VoileWeb.Router do
         title: "Voile",
         description: "Voile API Documentation",
         contact: %{
-          name: "Chrisna Adhi Pranoto",
-          email: "chrisna.adhi@unpad.ac.id"
+          name: "Voile Team",
+          email: "contact@voile.id"
         }
       },
       # host: "10.92.53.245:4000",

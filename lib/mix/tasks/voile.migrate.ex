@@ -215,7 +215,7 @@ defmodule Mix.Tasks.Voile.Migrate do
     IO.puts("\n📋 Import plan:")
     IO.puts("  Default: masters, biblio, items, members, users")
 
-    if length(optional_steps) > 0 do
+    if optional_steps != [] do
       optional_names = Enum.map(optional_steps, fn {name, _} -> name end) |> Enum.join(", ")
       IO.puts("  Optional: #{optional_names}")
     else

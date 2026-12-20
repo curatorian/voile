@@ -59,7 +59,7 @@ defmodule Voile.Migration.ItemImporter do
         "Unique Skipped Biblio IDs" => length(Enum.uniq(stats.skipped_biblio_ids))
       })
 
-      if length(stats.skipped_biblio_ids) > 0 do
+      if stats.skipped_biblio_ids != [] do
         unique_skipped = Enum.uniq(stats.skipped_biblio_ids)
         IO.puts("\nSample skipped biblio_ids:")
         unique_skipped |> Enum.take(20) |> Enum.each(&IO.puts("  - #{&1}"))
@@ -142,7 +142,7 @@ defmodule Voile.Migration.ItemImporter do
       :ets.insert(state_ref, {{:coll_index, collection_id}, count})
     end)
 
-    if length(existing_counts) > 0 do
+    if existing_counts != [] do
       IO.puts("📊 Pre-loaded item counts for #{length(existing_counts)} collections from DB")
     end
 
@@ -198,7 +198,7 @@ defmodule Voile.Migration.ItemImporter do
       IO.puts("  - Unit ID: #{unit_id}")
       IO.puts("📦 File stats - Inserted: #{inserted}, Skipped: #{skipped}")
 
-      if skipped > 10 and length(sample_errors) > 0 do
+      if skipped > 10 and sample_errors != [] do
         IO.puts("\n📊 Sample of skipped rows (first 10):")
 
         sample_errors
@@ -226,7 +226,7 @@ defmodule Voile.Migration.ItemImporter do
       |> Enum.split_with(fn {{status, _}, _line_num} -> status == :ok end)
 
     # Handle valid items
-    if length(valid_items) > 0 do
+    if valid_items != [] do
       items_data =
         valid_items
         |> Enum.map(fn {{:ok, item_data}, _line_num} -> item_data end)
@@ -248,7 +248,7 @@ defmodule Voile.Migration.ItemImporter do
     end
 
     # Handle errors
-    if length(error_items) > 0 do
+    if error_items != [] do
       error_biblio_ids =
         error_items
         |> Enum.map(fn

@@ -226,7 +226,7 @@ defmodule Voile.Migration.LeftoverBiblioImporter do
         |> Stream.drop(1)
         |> Enum.find(fn row ->
           # biblio_id is the 1st column (0-indexed: 0)
-          length(row) >= 1 && Enum.at(row, 0) == to_string(biblio_id)
+          row != [] && Enum.at(row, 0) == to_string(biblio_id)
         end)
 
       case result do

@@ -12,9 +12,6 @@ defmodule Voile.Schema.Accounts.UserNotifier do
     app_contact_email =
       Voile.Schema.System.get_setting_value("app_contact_email", "hi@curatorian.id")
 
-    dbg(app_name)
-    dbg(app_contact_email)
-
     email =
       new()
       |> to(recipient)

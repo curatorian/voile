@@ -214,7 +214,7 @@ if config_env() == :prod do
   # configurable fallback (used when the setting is missing or a placeholder).
   config :voile,
     oai_pmh_repository_id: System.get_env("OAI_REPOSITORY_ID") || host,
-    oai_pmh_admin_email: System.get_env("OAI_ADMIN_EMAIL") || "chrisnaadhip@gmail.com"
+    oai_pmh_admin_email: System.get_env("OAI_ADMIN_EMAIL") || "contact@voile.id"
 end
 
 # ── All-environments runtime configuration ────────────────────────────────────

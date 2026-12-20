@@ -240,7 +240,7 @@ defmodule VoileWeb.Dashboard.Settings.TokenFormComponent do
         token_params
       else
         Map.update(token_params, "scopes", ["read"], fn
-          scopes when is_list(scopes) and length(scopes) > 0 -> scopes
+          scopes when is_list(scopes) and scopes != [] -> scopes
           _ -> ["read"]
         end)
       end

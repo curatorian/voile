@@ -131,7 +131,7 @@ defmodule Voile.Schema.Catalog.ItemTest do
       options = Item.availability_options()
 
       assert is_list(options)
-      assert length(options) > 0
+      assert options != []
 
       Enum.each(options, fn {label, value} ->
         assert is_binary(label)
@@ -166,7 +166,7 @@ defmodule Voile.Schema.Catalog.ItemTest do
       options = Item.status_options()
 
       assert is_list(options)
-      assert length(options) > 0
+      assert options != []
 
       Enum.each(options, fn {label, value} ->
         assert is_binary(label)
@@ -191,7 +191,7 @@ defmodule Voile.Schema.Catalog.ItemTest do
       options = Item.condition_options()
 
       assert is_list(options)
-      assert length(options) > 0
+      assert options != []
 
       Enum.each(options, fn {label, value} ->
         assert is_binary(label)

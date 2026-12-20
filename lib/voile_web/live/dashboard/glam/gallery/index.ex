@@ -112,7 +112,7 @@ defmodule VoileWeb.Dashboard.Glam.Gallery.Index do
       where: rc.glam_type == "Gallery",
       order_by: [desc: c.inserted_at],
       limit: 50,
-      preload: [:resource_class, :items]
+      preload: [:resource_class]
     )
     |> Repo.all()
   end

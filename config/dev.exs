@@ -109,7 +109,9 @@ config :voile, VoileWeb.Endpoint,
 config :voile, dev_routes: true
 
 # Pretty logs for development
-config :logger, :console, format: "$time [$level] $message\n", metadata: [:request_id]
+config :logger, :console,
+  format: "$time [$level] $message\n",
+  metadata: [:request_id, :user_id, :action, :reason, :external_id, :payment_id, :status]
 
 # Set a higher stacktrace during development. Avoid configuring such
 # in production as building large stacktraces may be expensive.

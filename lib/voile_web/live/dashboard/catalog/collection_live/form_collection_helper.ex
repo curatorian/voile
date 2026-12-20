@@ -1089,7 +1089,7 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.FormCollectionHelper do
 
       {category, filtered_props}
     end)
-    |> Enum.filter(fn {_category, props} -> length(props) > 0 end)
+    |> Enum.filter(fn {_category, props} -> props != [] end)
   end
 
   defp filter_properties(properties, _query), do: properties

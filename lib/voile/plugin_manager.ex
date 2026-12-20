@@ -225,39 +225,83 @@ defmodule Voile.PluginManager do
           []
       end
 
-    Enum.each(plugins, fn record ->
-      try do
-        module = String.to_existing_atom(record.module)
-        status_atom = String.to_existing_atom(to_string(record.status))
-        :ets.insert(@ets_table, {module, status_atom})
+    # Fast phase: reflect DB statuses into ETS so active?/status/1 are
+    # correct immediately. The expensive on_activate callbacks must NOT run
+    # inline — a slow or hanging plugin would make the GenServer unresponsive
+    # to install/activate calls — so reactivation is dispatched to supervised
+    # tasks that report results back via messages.
+    active_records =
+      Enum.filter(plugins, fn record ->
+        try do
+          module = String.to_existing_atom(record.module)
+          status_atom = String.to_existing_atom(to_string(record.status))
+          :ets.insert(@ets_table, {module, status_atom})
+          status_atom == :active
+        rescue
+          ArgumentError ->
+            Logger.warning(
+              "[PluginManager] Plugin module #{record.module} not found in code. " <>
+                "The plugin OTP app may not be loaded. Skipping."
+            )
 
-        if status_atom == :active do
-          case safe_callback(module, :on_activate, []) do
-            :ok ->
-              register_hooks(module)
-              register_plugin_gettext(module)
-              Logger.info("[PluginManager] Reactivated: #{inspect(module)}")
-
-            {:error, reason} ->
-              Logger.error(
-                "[PluginManager] Failed to reactivate #{inspect(module)}: #{inspect(reason)}"
-              )
-
-              :ets.insert(@ets_table, {module, :error})
-
-              Plugins.update_plugin_status(record.plugin_id, :error,
-                error_message: "Reactivation failed: #{inspect(reason)}"
-              )
-          end
+            false
         end
-      rescue
-        ArgumentError ->
-          Logger.warning(
-            "[PluginManager] Plugin module #{record.module} not found in code. " <>
-              "The plugin OTP app may not be loaded. Skipping."
-          )
-      end
+      end)
+
+    Enum.each(active_records, fn record ->
+      manager = self()
+
+      Task.Supervisor.start_child(Voile.TaskSupervisor, fn ->
+        result =
+          try do
+            module = String.to_existing_atom(record.module)
+
+            case safe_callback(module, :on_activate, []) do
+              :ok ->
+                register_hooks(module)
+                register_plugin_gettext(module)
+                :ok
+
+              {:error, reason} ->
+                {:error, reason}
+            end
+          rescue
+            e -> {:error, Exception.message(e)}
+          end
+
+        send(manager, {:plugin_reactivation_result, record, result})
+      end)
     end)
+
+    if active_records != [] do
+      Logger.info(
+        "[PluginManager] Reactivating #{length(active_records)} plugin(s) in the background..."
+      )
+    end
+
+    {:noreply, state}
+  end
+
+  # Background reactivation result — update hooks/status accordingly
+  @impl true
+  def handle_info({:plugin_reactivation_result, record, result}, state) do
+    module = String.to_existing_atom(record.module)
+
+    case result do
+      :ok ->
+        Logger.info("[PluginManager] Reactivated: #{inspect(module)}")
+
+      {:error, reason} ->
+        Logger.error(
+          "[PluginManager] Failed to reactivate #{inspect(module)}: #{inspect(reason)}"
+        )
+
+        :ets.insert(@ets_table, {module, :error})
+
+        Plugins.update_plugin_status(record.plugin_id, :error,
+          error_message: "Reactivation failed: #{inspect(reason)}"
+        )
+    end
 
     {:noreply, state}
   end

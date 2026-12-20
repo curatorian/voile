@@ -1,8 +1,9 @@
 defmodule Voile.MixProject do
   use Mix.Project
 
-  @version "0.1.57"
+  @version "0.1.58"
   @source_url "https://github.com/curatorian/voile"
+  @homepage_url "https://github.com/curatorian/voile"
 
   def project do
     [
@@ -20,7 +21,8 @@ defmodule Voile.MixProject do
       package: package(),
       docs: docs(),
       source_url: @source_url,
-      homepage_url: @source_url
+      homepage_url: @homepage_url,
+      dialyzer: dialyzer()
     ]
   end
 
@@ -174,7 +176,17 @@ defmodule Voile.MixProject do
         "esbuild voile --minify",
         "phx.digest"
       ],
-      precommit: ["format", "compile", "credo"]
+      precommit: ["format", "compile", "credo", "test"]
+    ]
+  end
+
+  # Dialyzer: CI gates new violations. Known existing violations are listed in
+  # dialyzer.ignore-warnings (each entry is reviewed; remove the entry when
+  # the underlying code is fixed).
+  defp dialyzer do
+    [
+      plt_file: {:no_warn, "priv/plts/dialyzer.plt"},
+      ignore_warnings: "dialyzer.ignore-warnings.exs"
     ]
   end
 end

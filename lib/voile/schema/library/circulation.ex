@@ -1774,7 +1774,7 @@ defmodule Voile.Schema.Library.Circulation do
           )
       end
 
-    total_count = Repo.all(count_query) |> length()
+    total_count = Repo.aggregate(count_query, :count, :id)
     total_pages = div(total_count + per_page - 1, per_page)
 
     {members, total_pages, total_count}
