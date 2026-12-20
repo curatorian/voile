@@ -553,7 +553,10 @@ defmodule VoileWeb.PageLive.Home do
                   <.link navigate={"/collections?unit_id=#{node.id}"} class="block">
                     <div class="group cursor-pointer">
                       <div class="relative overflow-hidden rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
-                        <div class={"absolute inset-0 bg-gradient-to-br opacity-90 #{node.color}"}>
+                        <div
+                          class="absolute inset-0 opacity-90"
+                          style={"background-image: linear-gradient(135deg, #{node.color.from}, #{node.color.to});"}
+                        >
                         </div>
 
                         <div class="relative p-6 text-center text-white">

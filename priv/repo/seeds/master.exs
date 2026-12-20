@@ -208,12 +208,34 @@ created_member_types =
 # Get the Administrator member type for the admin user
 admin_member_type = Enum.find(created_member_types, fn mt -> mt.slug == "administrator" end)
 
+# Never ship a known password: take it from the environment, or generate a
+# strong random one and show it once so the operator can store it.
+seed_password =
+  case System.get_env("VOILE_SEED_ADMIN_PASSWORD") do
+    pw when is_binary(pw) and byte_size(pw) >= 12 ->
+      pw
+
+    _ ->
+      pw = :crypto.strong_rand_bytes(24) |> Base.encode64(padding: false)
+
+      IO.puts("""
+      ⚠️  VOILE_SEED_ADMIN_PASSWORD not set (or too short) — generated a random
+      password for the seeded admin accounts (admin@voile.id / reviewer@voile.id):
+
+          #{pw}
+
+      Store it now; it will not be shown again.
+      """)
+
+      pw
+  end
+
 # Create the admin user using proper changeset validation
 admin_user_attrs = %{
   email: "admin@voile.id",
   fullname: "Voile Administrator",
   username: "admin",
-  password: "super_long_password",
+  password: seed_password,
   user_type_id: admin_member_type.id,
   confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_naive()
 }
@@ -222,7 +244,7 @@ reviewer_user_attrs = %{
   email: "reviewer@voile.id",
   fullname: "Voile Reviewer",
   username: "reviewer",
-  password: "super_long_password",
+  password: seed_password,
   user_type_id: admin_member_type.id,
   confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_naive()
 }

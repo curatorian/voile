@@ -200,6 +200,44 @@ defmodule Voile.Schema.Library.TransactionTest do
     end
   end
 
+  describe "calendar_days_overdue/1" do
+    test "calculates positive days overdue for active overdue transaction" do
+      # 5 days ago
+      past_due_date = DateTime.add(DateTime.utc_now(), -5 * 24 * 60 * 60, :second)
+
+      transaction = %Transaction{
+        due_date: past_due_date,
+        return_date: nil
+      }
+
+      days = Transaction.calendar_days_overdue(transaction)
+      # Allow for some time variance
+      assert days >= 4 and days <= 5
+    end
+
+    test "returns 0 for active transaction not overdue" do
+      future_due_date = DateTime.add(DateTime.utc_now(), 1 * 24 * 60 * 60, :second)
+
+      transaction = %Transaction{
+        due_date: future_due_date,
+        return_date: nil
+      }
+
+      assert Transaction.calendar_days_overdue(transaction) == 0
+    end
+
+    test "returns 0 for returned transaction" do
+      past_due_date = DateTime.add(DateTime.utc_now(), -5 * 24 * 60 * 60, :second)
+
+      transaction = %Transaction{
+        due_date: past_due_date,
+        return_date: DateTime.utc_now()
+      }
+
+      assert Transaction.calendar_days_overdue(transaction) == 0
+    end
+  end
+
   describe "struct" do
     test "has correct fields" do
       transaction = %Transaction{}
@@ -240,6 +278,12 @@ defmodule Voile.Schema.Library.TransactionTest do
   describe "database constraints" do
     test "enforces foreign key constraints" do
       transaction = transaction_fixture()
+
+      # Return the loan first so the one-active-loan-per-item index doesn't
+      # fire before the foreign key check under test
+      transaction
+      |> Transaction.changeset(%{status: "returned", return_date: DateTime.utc_now()})
+      |> Repo.update!()
 
       invalid_attrs =
         Map.merge(valid_attrs(), %{

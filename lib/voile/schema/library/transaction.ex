@@ -66,6 +66,7 @@ defmodule Voile.Schema.Library.Transaction do
     |> foreign_key_constraint(:member_id)
     |> foreign_key_constraint(:item_id)
     |> foreign_key_constraint(:librarian_id)
+    |> unique_constraint(:item_id, name: :lib_transactions_one_active_loan_per_item_idx)
   end
 
   defp normalize_params(params) when is_map(params) do

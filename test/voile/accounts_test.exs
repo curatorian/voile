@@ -4,7 +4,17 @@ defmodule Voile.AccountsTest do
   alias Voile.Schema.Accounts
 
   import Voile.AccountsFixtures
+  import Ecto.Query
   alias Voile.Schema.Accounts.{User, UserToken}
+
+  # register_user defaults node_id to the "default_node_id" setting (or 1),
+  # so direct calls need a node that actually exists in the test database.
+  defp node_id do
+    case Voile.Repo.one(from n in Voile.Schema.System.Node, limit: 1) do
+      nil -> Voile.SystemFixtures.node_fixture().id
+      node -> node.id
+    end
+  end
 
   describe "get_user_by_email/1" do
     test "does not return the user if the email does not exist" do
@@ -121,7 +131,10 @@ defmodule Voile.AccountsTest do
 
     test "registers users with a hashed password" do
       email = unique_user_email()
-      {:ok, user} = Accounts.register_user(valid_user_attributes(email: email))
+
+      {:ok, user} =
+        Accounts.register_user(valid_user_attributes(email: email, node_id: node_id()))
+
       assert user.email == email
       assert is_binary(user.hashed_password)
       assert is_nil(user.confirmed_at)
@@ -133,7 +146,7 @@ defmodule Voile.AccountsTest do
       email = unique_user_email()
 
       attrs =
-        valid_user_attributes(email: email)
+        valid_user_attributes(email: email, node_id: node_id())
         |> Enum.into(%{}, fn {k, v} -> {to_string(k), v} end)
         |> Enum.into(%{}, fn {k, v} -> {String.to_atom(k), v} end)
 

@@ -160,6 +160,11 @@ Controllers automatically have the `current_scope` available if they use the `:b
 ## Phoenix HTML guidelines
 
 - Phoenix templates **always** use `~H` or .html.heex files (known as HEEx), **never** use `~E`
+- **Never** render untrusted or admin-authored HTML with `Phoenix.HTML.raw/1` without sanitizing it first. **Always** pass it through `Voile.Utils.HtmlSanitize.sanitize/1` — the project's allowlist-based HTML sanitizer (it replaced the unmaintained `html_sanitize_ex`). Example:
+
+      {Phoenix.HTML.raw(Voile.Utils.HtmlSanitize.sanitize(@settings["body_text"]))}
+
+  Raw HTML without sanitization is an XSS vector. If you need a new tag or attribute allowed, extend the allowlist in `lib/voile/utils/html_sanitize.ex` and add a test — do not bypass the sanitizer. See `docs/reference/html-sanitization.md`
 - **Always** use the imported `Phoenix.Component.form/1` and `Phoenix.Component.inputs_for/1` function to build forms. **Never** use `Phoenix.HTML.form_for` or `Phoenix.HTML.inputs_for` as they are outdated
 - When building forms **always** use the already imported `Phoenix.Component.to_form/2` (`assign(socket, form: to_form(...))` and `<.form for={@form} id="msg-form">`), then access those forms in the template via `@form[:field]`
 - **Always** add unique DOM IDs to key elements (like forms, buttons, etc) when writing templates, these IDs can later be used in tests (`<.form for={@form} id="product-form">`)

@@ -15,6 +15,7 @@ defmodule Voile.Schema.Accounts do
 
   alias Voile.Schema.Accounts.{User, UserToken, UserNotifier, Role, UserRoleAssignment}
   alias Voile.Schema.Master.MemberType
+  alias Voile.Schema.System.Node
   alias VoileWeb.Auth.Authorization
 
   # Helper to ensure returned user structs have common associations preloaded
@@ -792,13 +793,21 @@ defmodule Voile.Schema.Accounts do
         attrs
       end
 
-    # Default node_id: prefer "default_node_id" setting, fall back to 1
+    # Default node_id: prefer "default_node_id" setting, fall back to the
+    # first node. A hardcoded id (e.g. 1) breaks registration whenever that
+    # node does not exist in the database.
     attrs =
       if !Map.has_key?(attrs, "node_id") do
         node_id =
           case Voile.Schema.System.get_setting_value("default_node_id", nil) do
-            nil -> 1
-            val -> String.to_integer(val)
+            nil ->
+              case Voile.Repo.one(from n in Node, limit: 1, select: n.id) do
+                nil -> nil
+                id -> id
+              end
+
+            val ->
+              String.to_integer(val)
           end
 
         Map.put(attrs, "node_id", node_id)

@@ -122,15 +122,25 @@ defmodule Voile.AccountsFixtures do
 
   @doc """
   Assign a role to a user.
+
+  Accepts either ids (`user_id:`/`role_id:`) or structs (`user:`/`role:`).
   """
   def user_role_assignment_fixture(attrs \\ %{}) do
-    assignment =
+    attrs =
       attrs
-      |> Enum.into(%{
-        scope_type: "global"
-      })
-      |> then(&Repo.insert!(%UserRoleAssignment{} |> UserRoleAssignment.changeset(&1)))
+      |> Enum.into(%{scope_type: "global"})
+      |> put_id_from_struct(:user, :user_id)
+      |> put_id_from_struct(:role, :role_id)
 
-    assignment
+    %UserRoleAssignment{}
+    |> UserRoleAssignment.changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  defp put_id_from_struct(attrs, struct_key, id_key) do
+    case Map.get(attrs, struct_key) do
+      %{id: id} -> attrs |> Map.delete(struct_key) |> Map.put(id_key, id)
+      _ -> attrs
+    end
   end
 end

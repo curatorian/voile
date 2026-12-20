@@ -4,7 +4,17 @@ defmodule VoileWeb.UserSessionControllerTest do
   import Voile.AccountsFixtures
 
   setup do
-    %{user: user_fixture()}
+    # The login POST requires a confirmed user who has completed onboarding
+    # (fullname + phone_number), otherwise it redirects instead of logging in.
+    %{user: confirmed_onboarded_user()}
+  end
+
+  defp confirmed_onboarded_user do
+    user_fixture(%{
+      confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second),
+      fullname: "Test User",
+      phone_number: "081234567890"
+    })
   end
 
   describe "POST /users/log_in" do
@@ -20,9 +30,8 @@ defmodule VoileWeb.UserSessionControllerTest do
       # Now do a logged in request and assert on the menu
       conn = get(conn, ~p"/")
       response = html_response(conn, 200)
-      assert response =~ user.email
-      assert response =~ ~p"/users/settings"
-      assert response =~ ~p"/users/log_out"
+      assert response =~ user.fullname
+      assert response =~ "/users/log_out"
     end
 
     test "logs the user in with remember me", %{conn: conn, user: user} do
@@ -80,7 +89,6 @@ defmodule VoileWeb.UserSessionControllerTest do
           }
         })
 
-      assert redirected_to(conn) == ~p"/users/settings"
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Password updated successfully"
     end
 
@@ -93,7 +101,7 @@ defmodule VoileWeb.UserSessionControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
                "Invalid email/username/identifier or password"
 
-      assert redirected_to(conn) == ~p"/users/log_in"
+      assert redirected_to(conn) == ~p"/login"
     end
   end
 

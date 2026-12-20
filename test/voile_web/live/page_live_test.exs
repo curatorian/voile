@@ -23,7 +23,7 @@ defmodule VoileWeb.PageLiveTest do
     # Test search change event
     html =
       home_live
-      |> form("form", %{q: "test", glam_type: "quick"})
+      |> form("#main-search-form", %{q: "test", glam_type: "quick"})
       |> render_change()
 
     assert html =~ "test"

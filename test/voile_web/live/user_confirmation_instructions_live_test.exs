@@ -6,9 +6,14 @@ defmodule VoileWeb.UserConfirmationInstructionsLiveTest do
 
   alias Voile.Schema.Accounts
   alias Voile.Repo
+  import Ecto.Query
 
-  setup do
-    %{user: user_fixture()}
+  setup %{conn: conn} do
+    user = user_fixture()
+
+    # The resend-confirmation page requires sudo mode (fresh authentication),
+    # so the test user must be logged in.
+    %{conn: log_in_user(conn, user), user: user}
   end
 
   describe "Resend confirmation" do
@@ -29,7 +34,8 @@ defmodule VoileWeb.UserConfirmationInstructionsLiveTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
                "If your email is in our system"
 
-      assert Repo.get_by!(Accounts.UserToken, user_id: user.id).context == "confirm"
+      assert Repo.get_by!(Accounts.UserToken, user_id: user.id, context: "confirm").context ==
+               "confirm"
     end
 
     test "does not send confirmation token if user is confirmed", %{conn: conn, user: user} do
@@ -46,7 +52,7 @@ defmodule VoileWeb.UserConfirmationInstructionsLiveTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
                "If your email is in our system"
 
-      refute Repo.get_by(Accounts.UserToken, user_id: user.id)
+      refute Repo.get_by(Accounts.UserToken, user_id: user.id, context: "confirm")
     end
 
     test "does not send confirmation token if email is invalid", %{conn: conn} do
@@ -61,7 +67,8 @@ defmodule VoileWeb.UserConfirmationInstructionsLiveTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
                "If your email is in our system"
 
-      assert Repo.all(Accounts.UserToken) == []
+      # The logged-in user has a session token; no confirmation token may exist
+      assert Repo.all(from(t in Accounts.UserToken, where: t.context == "confirm")) == []
     end
   end
 end

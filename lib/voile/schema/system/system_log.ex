@@ -9,7 +9,7 @@ defmodule Voile.Schema.System.SystemLog do
     field :log_type, :string
     field :log_location, :string
     field :log_date, :utc_datetime
-    field :users, :binary_id
+    field :owner_id, :binary_id
 
     timestamps(type: :utc_datetime)
   end

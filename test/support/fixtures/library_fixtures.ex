@@ -142,7 +142,7 @@ defmodule Voile.LibraryFixtures do
 
   def transaction_fixture(attrs \\ %{}) do
     member = ensure_user()
-    item = ensure_item()
+    item = new_item()
     librarian = ensure_user()
 
     attrs =
@@ -239,25 +239,29 @@ defmodule Voile.LibraryFixtures do
         end
 
       [] ->
-        collection = ensure_collection()
-
-        {:ok, item} =
-          %Item{}
-          |> Item.changeset(%{
-            item_code: "TEST-#{System.unique_integer()}",
-            inventory_code: "INV-#{System.unique_integer()}",
-            barcode: "BARCODE-#{System.unique_integer()}",
-            location: "Test Library - Shelf A1",
-            status: "active",
-            availability: "available",
-            condition: "good",
-            collection_id: collection.id,
-            unit_id: collection.unit_id
-          })
-          |> Repo.insert()
-
-        Repo.preload(item, [:collection])
+        new_item()
     end
+  end
+
+  defp new_item do
+    collection = ensure_collection()
+
+    {:ok, item} =
+      %Item{}
+      |> Item.changeset(%{
+        item_code: "TEST-#{System.unique_integer()}",
+        inventory_code: "INV-#{System.unique_integer()}",
+        barcode: "BARCODE-#{System.unique_integer()}",
+        location: "Test Library - Shelf A1",
+        status: "active",
+        availability: "available",
+        condition: "good",
+        collection_id: collection.id,
+        unit_id: collection.unit_id
+      })
+      |> Repo.insert()
+
+    Repo.preload(item, [:collection])
   end
 
   defp ensure_collection do

@@ -60,7 +60,8 @@
               <span class="text-xs text-gray-500 dark:text-gray-400">
                 {gettext("Status Code")}:
               </span>
-              <span class="text-sm font-mono text-gray-900 dark:text-white">{@status}</span>
+              <span class="text-sm font-mono text-gray-900 dark:text-white">{assigns[:status] ||
+                assigns[:status_code] || "?"}</span>
             </div>
             <div>
               <span class="text-xs text-gray-500 dark:text-gray-400">

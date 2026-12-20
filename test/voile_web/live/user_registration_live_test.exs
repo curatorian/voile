@@ -4,6 +4,8 @@ defmodule VoileWeb.UserRegistrationLiveTest do
   import Phoenix.LiveViewTest
   import Voile.AccountsFixtures
 
+  alias Voile.Schema.Accounts
+
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/register")
@@ -37,22 +39,28 @@ defmodule VoileWeb.UserRegistrationLiveTest do
   end
 
   describe "register user" do
-    test "creates account and logs the user in", %{conn: conn} do
+    test "creates account and navigates to pending confirmation", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/register")
 
       email = unique_user_email()
-      form = form(lv, "#registration_form", user: valid_user_attributes(email: email))
-      render_submit(form)
-      conn = follow_trigger_action(form, conn)
 
-      assert redirected_to(conn) == ~p"/"
+      result =
+        lv
+        |> form("#registration_form",
+          user: %{"email" => email, "password" => valid_user_password()}
+        )
+        |> render_submit()
 
-      # Now do a logged in request and assert on the menu
-      conn = get(conn, "/")
-      response = html_response(conn, 200)
-      assert response =~ email
-      assert response =~ "Settings"
-      assert response =~ "Log out"
+      # The registration flow no longer auto-logs-in: it navigates to the
+      # pending-confirmation page and the account stays unconfirmed.
+      assert {:error, {:live_redirect, %{to: to}}} = result
+
+      assert %URI{path: "/users/pending_confirmation", query: query} = URI.parse(to)
+      assert URI.decode_query(query) == %{"email" => email}
+
+      user = Accounts.get_user_by_email(email)
+      assert user
+      assert is_nil(user.confirmed_at)
     end
 
     test "renders errors for duplicated email", %{conn: conn} do
@@ -77,7 +85,7 @@ defmodule VoileWeb.UserRegistrationLiveTest do
 
       {:ok, _login_live, login_html} =
         lv
-        |> element(~s|main a:fl-contains("Log in")|)
+        |> element("a", "Log in")
         |> render_click()
         |> follow_redirect(conn, ~p"/login")
 

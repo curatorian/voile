@@ -72,7 +72,13 @@ defmodule VoileWeb.UserPresence do
   defp ensure_ets_table do
     case :ets.whereis(@ets_table) do
       :undefined ->
-        :ets.new(@ets_table, [:set, :public, :named_table])
+        # Two processes can race past :ets.whereis at the same time — the
+        # loser of the race gets "table name already exists", which is fine.
+        try do
+          :ets.new(@ets_table, [:set, :public, :named_table])
+        rescue
+          ArgumentError -> :ok
+        end
 
       _ ->
         :ok

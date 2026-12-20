@@ -85,71 +85,22 @@ config :voile,
     "application/x-7z-compressed"
   ]
 
-config :voile,
-  s3_region: System.get_env("VOILE_S3_REGION") || "us-east-1",
-  s3_access_key_id: System.get_env("VOILE_S3_ACCESS_KEY_ID"),
-  s3_secret_key_access: System.get_env("VOILE_S3_SECRET_ACCESS_KEY"),
-  s3_bucket_name: System.get_env("VOILE_S3_BUCKET_NAME") || "glam-storage",
-  s3_public_url: System.get_env("VOILE_S3_PUBLIC_URL") || "https://library.unpad.ac.id",
-  s3_public_url_format:
-    System.get_env("VOILE_S3_PUBLIC_URL_FORMAT") || "{endpoint}/{bucket}/{key}"
-
-# Automatically select storage adapter based on configuration
-# If S3 credentials are provided, use S3 storage, otherwise use local filesystem
-s3_adapter =
-  if System.get_env("VOILE_S3_ACCESS_KEY_ID") && System.get_env("VOILE_S3_SECRET_ACCESS_KEY") do
-    Client.Storage.S3
-  else
-    Client.Storage.Local
-  end
-
-config :voile, storage_adapter: s3_adapter
-
 config :voile, VoileWeb.Gettext,
   locales: ~w(id en),
   default_locale: "id"
 
-# Xendit Payment Gateway Configuration
-config :voile,
-  xendit_api_key: System.get_env("VOILE_XENDIT_API_KEY"),
-  xendit_webhook_token: System.get_env("VOILE_XENDIT_WEBHOOK_TOKEN")
-
 # Loan Reminder Configuration
-# Can be overridden with environment variables:
+# These defaults can be overridden with environment variables at runtime
+# (see `config/runtime.exs`):
 # - VOILE_LOAN_REMINDER_DAYS (comma-separated: "3,1")
 # - VOILE_LOAN_REMINDER_INTERVAL (milliseconds: "86400000")
 # - VOILE_EMAIL_QUEUE_DELAY (milliseconds between emails: "2000")
 # - VOILE_EMAIL_QUEUE_MAX_RETRIES (max retry attempts: "3")
-loan_reminder_days =
-  case System.get_env("VOILE_LOAN_REMINDER_DAYS") do
-    nil -> [3, 1]
-    days -> days |> String.split(",") |> Enum.map(&(&1 |> String.trim() |> String.to_integer()))
-  end
-
-loan_reminder_interval =
-  case System.get_env("VOILE_LOAN_REMINDER_INTERVAL") do
-    nil -> 24 * 60 * 60 * 1000
-    interval -> String.to_integer(interval)
-  end
-
-email_queue_delay =
-  case System.get_env("VOILE_EMAIL_QUEUE_DELAY") do
-    # 2 seconds between emails (default)
-    nil -> 2000
-    delay -> String.to_integer(delay)
-  end
-
-email_queue_max_retries =
-  case System.get_env("VOILE_EMAIL_QUEUE_MAX_RETRIES") do
-    nil -> 3
-    retries -> String.to_integer(retries)
-  end
-
 config :voile,
-  loan_reminder_days: loan_reminder_days,
-  loan_reminder_interval: loan_reminder_interval,
-  email_queue_delay: email_queue_delay,
-  email_queue_max_retries: email_queue_max_retries
+  loan_reminder_days: [3, 1],
+  loan_reminder_interval: 24 * 60 * 60 * 1000,
+  email_queue_delay: 2000,
+  email_queue_max_retries: 3
 
 # Configure esbuild (the version is required)
 config :esbuild,

@@ -4,7 +4,7 @@ defmodule VoileWeb.SearchControllerTest do
   describe "GET /search" do
     test "renders search page", %{conn: conn} do
       conn = get(conn, ~p"/search")
-      assert html_response(conn, 200) =~ "Search Library Catalog"
+      assert html_response(conn, 200) =~ "Search Collections"
     end
 
     test "performs search with query parameter", %{conn: conn} do

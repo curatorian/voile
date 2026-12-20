@@ -141,6 +141,12 @@ case "$1" in
         ;;
     
     seed)
+        echo -e "${RED}[WARN]${NC} Running seeds against the PRODUCTION pod. Master seeds can create privileged accounts."
+        read -r -p "Type 'yes' to continue: " confirm
+        if [[ "$confirm" != "yes" ]]; then
+            print_error "Aborted"
+            exit 1
+        fi
         print_status "Running seeds..."
         podman exec "$APP_CONTAINER" /app/bin/voile eval 'Voile.Release.seed()'
         print_status "Seeds completed"

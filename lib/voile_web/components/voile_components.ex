@@ -58,7 +58,12 @@ defmodule VoileWeb.VoileComponents do
       <div class="p-5 -mt-1 rounded-bl-lg rounded-br-lg bg-gray-400 dark:bg-gray-700">
         <%= if @live_action do %>
           <!-- LiveView Form -->
-          <form phx-submit="search" phx-change="search_change" class="flex gap-2">
+          <form
+            id="main-search-form"
+            phx-submit="search"
+            phx-change="search_change"
+            class="flex gap-2"
+          >
             <div class="w-full relative">
               <div class="relative">
                 <input

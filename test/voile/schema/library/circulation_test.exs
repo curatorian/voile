@@ -8,6 +8,7 @@ defmodule Voile.Schema.Library.CirculationTest do
 
   import Voile.LibraryFixtures
   import Voile.AccountsFixtures
+  import Ecto.Query
 
   # Test module aliasing
   describe "module aliases" do
@@ -452,6 +453,23 @@ defmodule Voile.Schema.Library.CirculationTest do
       assert transaction_with_node.node != nil
     end
 
+    test "prevents a second active loan for the same item" do
+      transaction = transaction_fixture()
+
+      assert {:error, changeset} =
+               Circulation.create_transaction(%{
+                 transaction_type: "loan",
+                 transaction_date: DateTime.utc_now(),
+                 due_date: DateTime.add(DateTime.utc_now(), 7 * 24 * 60 * 60, :second),
+                 status: "active",
+                 member_id: transaction.member_id,
+                 item_id: transaction.item_id,
+                 librarian_id: transaction.librarian_id
+               })
+
+      assert "has already been taken" in errors_on(changeset).item_id
+    end
+
     test "return_item/3 completes a transaction successfully" do
       transaction = transaction_fixture()
       librarian = user_fixture()
@@ -861,15 +879,15 @@ defmodule Voile.Schema.Library.CirculationTest do
       item_y1 = usability_item(col_y)
       item_z1 = usability_item(col_z)
 
+      # October 2026 loan on node A (outside the November window)
+      usability_loan(member_b, item_y1, librarian, usability_dt(2026, 10, 10))
+
       # November 2026 loans on node A: member A borrows X twice and Y once,
       # member B borrows X once
       usability_loan(member_a, item_x1, librarian, usability_dt(2026, 11, 5))
       usability_loan(member_a, item_x2, librarian, usability_dt(2026, 11, 12))
       usability_loan(member_a, item_y1, librarian, usability_dt(2026, 11, 20))
       usability_loan(member_b, item_x1, librarian, usability_dt(2026, 11, 25))
-
-      # October 2026 loan on node A (outside the November window)
-      usability_loan(member_b, item_y1, librarian, usability_dt(2026, 10, 10))
 
       # November 2026 loan on node B
       usability_loan(member_b, item_z1, librarian, usability_dt(2026, 11, 8))
@@ -964,6 +982,10 @@ defmodule Voile.Schema.Library.CirculationTest do
     end
 
     defp usability_loan(member, item, librarian, at) do
+      # A fresh loan implies the previous loan of this item was returned first
+      from(t in Transaction, where: t.item_id == ^item.id and t.status == "active")
+      |> Repo.update_all(set: [status: "returned", return_date: at])
+
       transaction_fixture(%{
         member_id: member.id,
         item_id: item.id,

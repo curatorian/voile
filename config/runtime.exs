@@ -71,8 +71,6 @@ if config_env() == :prod do
       port: port
     ],
     check_origin: [
-      "//localhost:4000",
-      "//127.0.0.1:4000",
       "https://#{host}",
       "https://#{host}."
     ],
@@ -190,21 +188,9 @@ if config_env() == :prod do
       config :voile, Voile.Mailer, adapter: Swoosh.Adapters.Local
   end
 
-  # S3 Storage Configuration
-  # Load S3 credentials from environment variables into application config
-  if System.get_env("VOILE_S3_ACCESS_KEY_ID") do
-    config :voile,
-      storage_adapter: Client.Storage.S3,
-      s3_access_key_id: System.get_env("VOILE_S3_ACCESS_KEY_ID"),
-      s3_secret_key_access: System.get_env("VOILE_S3_SECRET_ACCESS_KEY"),
-      s3_bucket_name: System.get_env("VOILE_S3_BUCKET_NAME") || "glam-storage",
-      s3_region: System.get_env("VOILE_S3_REGION") || "us-east-1",
-      s3_public_url: System.get_env("VOILE_S3_PUBLIC_URL") || "https://library.unpad.ac.id",
-      s3_public_url_format:
-        System.get_env("VOILE_S3_PUBLIC_URL_FORMAT") || "{endpoint}/{bucket}/{key}"
-  else
-    config :voile, storage_adapter: Client.Storage.Local
-  end
+  # S3 Storage Configuration and storage adapter selection are handled in the
+  # all-environments section at the bottom of this file, so dev/test behave
+  # exactly like prod.
 
   # Load Assent (OAuth) configuration from environment at runtime for releases
   # This ensures the Google strategy receives the credentials when the app
@@ -230,6 +216,66 @@ if config_env() == :prod do
     oai_pmh_repository_id: System.get_env("OAI_REPOSITORY_ID") || host,
     oai_pmh_admin_email: System.get_env("OAI_ADMIN_EMAIL") || "chrisnaadhip@gmail.com"
 end
+
+# ── All-environments runtime configuration ────────────────────────────────────
+# These must be read at runtime (not in config/config.exs) so that releases
+# built once respond to environment changes at deploy time.
+
+# Xendit Payment Gateway Configuration
+config :voile,
+  xendit_api_key: System.get_env("VOILE_XENDIT_API_KEY"),
+  xendit_webhook_token: System.get_env("VOILE_XENDIT_WEBHOOK_TOKEN")
+
+# Loan Reminder / Email Queue tuning
+loan_reminder_days =
+  case System.get_env("VOILE_LOAN_REMINDER_DAYS") do
+    nil -> [3, 1]
+    days -> days |> String.split(",") |> Enum.map(&(&1 |> String.trim() |> String.to_integer()))
+  end
+
+loan_reminder_interval =
+  case System.get_env("VOILE_LOAN_REMINDER_INTERVAL") do
+    nil -> 24 * 60 * 60 * 1000
+    interval -> String.to_integer(interval)
+  end
+
+email_queue_delay =
+  case System.get_env("VOILE_EMAIL_QUEUE_DELAY") do
+    nil -> 2000
+    delay -> String.to_integer(delay)
+  end
+
+email_queue_max_retries =
+  case System.get_env("VOILE_EMAIL_QUEUE_MAX_RETRIES") do
+    nil -> 3
+    retries -> String.to_integer(retries)
+  end
+
+config :voile,
+  loan_reminder_days: loan_reminder_days,
+  loan_reminder_interval: loan_reminder_interval,
+  email_queue_delay: email_queue_delay,
+  email_queue_max_retries: email_queue_max_retries
+
+# S3 Storage Configuration + storage adapter selection.
+# If both S3 credentials are provided, use S3 storage, otherwise local filesystem.
+config :voile,
+  s3_region: System.get_env("VOILE_S3_REGION") || "us-east-1",
+  s3_access_key_id: System.get_env("VOILE_S3_ACCESS_KEY_ID"),
+  s3_secret_key_access: System.get_env("VOILE_S3_SECRET_ACCESS_KEY"),
+  s3_bucket_name: System.get_env("VOILE_S3_BUCKET_NAME") || "glam-storage",
+  s3_public_url: System.get_env("VOILE_S3_PUBLIC_URL") || "https://library.unpad.ac.id",
+  s3_public_url_format:
+    System.get_env("VOILE_S3_PUBLIC_URL_FORMAT") || "{endpoint}/{bucket}/{key}"
+
+storage_adapter =
+  if System.get_env("VOILE_S3_ACCESS_KEY_ID") && System.get_env("VOILE_S3_SECRET_ACCESS_KEY") do
+    Client.Storage.S3
+  else
+    Client.Storage.Local
+  end
+
+config :voile, storage_adapter: storage_adapter
 
 # Voile Monitoring — runs in all environments (dev + prod)
 if System.get_env("VOILE_OTEL_EXPORTER_ENDPOINT") do

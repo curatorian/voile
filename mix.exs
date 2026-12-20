@@ -1,7 +1,7 @@
 defmodule Voile.MixProject do
   use Mix.Project
 
-  @version "0.1.56"
+  @version "0.1.57"
   @source_url "https://github.com/curatorian/voile"
 
   def project do
@@ -81,13 +81,14 @@ defmodule Voile.MixProject do
       {:bandit, "~> 1.10"},
       {:barlix, "~> 0.6.0"},
       {:dialyxir, "~> 1.2", only: [:dev, :test], runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dns_cluster, "~> 0.3.1"},
       {:ecto_sql, "~> 3.13"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:ex_json_schema, "~> 0.11.2"},
       {:finch, "~> 0.21"},
-      {:floki, ">= 0.30.0", only: :test},
+      {:floki, ">= 0.36.0"},
       {:gettext, "~> 1.0"},
       {:hammer, "~> 7.2"},
       {:heroicons,
@@ -98,7 +99,6 @@ defmodule Voile.MixProject do
        compile: false,
        depth: 1,
        only: :dev},
-      {:html_sanitize_ex, "~> 1.4"},
       {:jason, "~> 1.2"},
       {:lazy_html, ">= 0.1.8", only: :test},
       {:myxql, "~> 0.8"},
@@ -112,7 +112,7 @@ defmodule Voile.MixProject do
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_swagger, "~> 0.8"},
       {:phoenix_turnstile, "~> 1.0"},
-      {:postgrex, "~> 0.22"},
+      {:postgrex, "~> 0.23.1"},
       {:qr_code, "~> 3.2.0"},
       {:swoosh, "~> 1.21"},
       {:req, "~> 0.7"},
@@ -174,7 +174,7 @@ defmodule Voile.MixProject do
         "esbuild voile --minify",
         "phx.digest"
       ],
-      precommit: ["format", "compile"]
+      precommit: ["format", "compile", "credo"]
     ]
   end
 end

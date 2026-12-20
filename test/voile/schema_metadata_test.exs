@@ -21,10 +21,16 @@ defmodule Voile.SchemaMetadataTest do
     end
 
     test "create_property/1 with valid data creates a property" do
+      vocabulary = Voile.MetadataFixtures.vocabulary_fixture()
+      owner = Voile.AccountsFixtures.user_fixture()
+
       valid_attrs = %{
         label: "some label",
         local_name: "some local_name",
-        information: "some information"
+        information: "some information",
+        type_value: "text",
+        vocabulary_id: vocabulary.id,
+        owner_id: owner.id
       }
 
       assert {:ok, %Property{} = property} = Metadata.create_property(valid_attrs)

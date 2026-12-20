@@ -45,7 +45,7 @@ defmodule VoileWeb.UserResetPasswordLive do
           <div class="mt-5 text-center text-sm text-gray-600 dark:text-gray-300">
             <.link href={~p"/register"} class="underline mr-2">{gettext("Register")}</.link>
             <span class="mx-1">·</span>
-            <.link href={~p"/users/log_in"} class="underline ml-2">{gettext("Log in")}</.link>
+            <.link href={~p"/login"} class="underline ml-2">{gettext("Log in")}</.link>
           </div>
         </div>
       </div>

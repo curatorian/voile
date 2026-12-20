@@ -306,6 +306,16 @@
     display: inline-block;
   }
 
+  .voile-gradient {
+    /* Brand gradient surface — used by the search hero, primary buttons,
+       and pagination states. Text placed on it must be light. */
+    background-image: linear-gradient(
+      to bottom right,
+      var(--color-voile-primary),
+      var(--color-voile-accent)
+    );
+  }
+
   .sticky-header {
     position: fixed;
     top: 0;

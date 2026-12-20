@@ -2,7 +2,6 @@ defmodule VoileWeb.AttachmentDownloadControllerTest do
   use VoileWeb.ConnCase, async: true
 
   import Voile.Factory
-  alias Voile.Catalog.AttachmentAccess
 
   describe "GET /attachments/:id/download" do
     test "public file can be downloaded by anonymous user", %{conn: conn} do

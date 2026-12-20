@@ -21,6 +21,14 @@ defmodule VoileWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Health/readiness probe for load balancers and container HEALTHCHECKs.
+  # Unauthenticated by design; reports DB reachability.
+  scope "/", VoileWeb do
+    pipe_through :api
+
+    get "/health", HealthController, :index
+  end
+
   # Public search pages and the OAI-PMH endpoint are unauthenticated; throttle
   # them per IP so spam can't burn CPU on ILIKE queries (or farm the OAI
   # endpoint). Generous limits — real harvesters/searchers won't notice.
@@ -64,6 +72,11 @@ defmodule VoileWeb.Router do
     # attachments are not publicly downloadable by URL. Untracked assets
     # (app logo, node images, avatars) are served without an attachment check.
     get "/uploads/*path", Uploads.ServingController, :serve
+
+    # Attachment downloads are public routes: the controller itself enforces
+    # the attachment ACL (access level, embargo, limited/restricted access)
+    # and answers 403 to anonymous users where appropriate.
+    get "/attachments/:id/download", Collection.AttachmentController.Download, :download
 
     # OAI-PMH Viewer routes (human-friendly interfaces)
     get "/oai", OaiViewerController, :viewer
@@ -542,7 +555,6 @@ defmodule VoileWeb.Router do
       end
     end
 
-    get "/attachments/:id/download", Collection.AttachmentController.Download, :download
     get "/manage/visitor/logs/export", Dashboard.Visitor.LogsExportController, :export
   end
 

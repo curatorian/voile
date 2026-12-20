@@ -618,6 +618,19 @@ defmodule Voile.Schema.Catalog do
 
     result =
       collection
+      # cast_assoc(:items)/(:collection_fields) requires the associations to be
+      # preloaded on the passed struct — callers (e.g. the collection form)
+      # pass structs that were fetched without them.
+      |> Repo.preload([
+        :resource_class,
+        :resource_template,
+        :mst_creator,
+        :node,
+        :collection_fields,
+        :items,
+        :parent,
+        :children
+      ])
       |> Collection.changeset(attrs)
       |> put_audit_field(:updated_by_id, user_id)
       |> Repo.update()

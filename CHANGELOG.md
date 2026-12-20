@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.57] - 2026-12-20
+
+### Security
+
+- **SSRF guard on the collection "add thumbnail from URL"** — the LiveView path fetched arbitrary user-supplied URLs with redirects followed and no private-IP checks (the sibling attachment-download path was already guarded in 0.1.56). The check now lives in a shared `Voile.Utils.RemoteUrl` module (scheme allow-list, RFC1918/loopback/link-local/CGNAT/metadata ranges, DNS pre-resolution) and the fetch is streamed with a 20 MB cap and redirects disabled.
+- **HTML sanitization in-house** — replaced the unmaintained `html_sanitize_ex` (and its ancient `mochiweb` dependency) with an allowlist-based `Voile.Utils.HtmlSanitize` built on Floki: tag/attribute allow-lists, dangerous-URL scheme rejection (including control-character evasions), comment stripping, `rel="noopener"` on external links. Rendered before any `Phoenix.HTML.raw` of admin-authored HTML (clearance letters). Documented in `docs/reference/html-sanitization.md` + AGENTS.md.
+- **Prod `check_origin` no longer allows `localhost:4000`** origins in production WebSocket checks.
+- **Seeds no longer ship a known super-admin password** — `master.exs` reads `VOILE_SEED_ADMIN_PASSWORD` (min 12 chars) or generates a random password printed once; `manage.sh seed` now requires explicit confirmation before running seeds against the pod.
+- **Visitor check-in identifier is URL-encoded** as a single path segment before being appended to the external SIAT API URL (crafted input could alter the internal request path/query).
+- **Dependency advisories cleared to zero** — Phoenix LiveView 1.2.18 (fixes the HIGH quadratic upload-entry registration CVE, plus the session-token `on_mount` skip and sticky-join CVEs) and postgrex 0.23.1 (SCRAM channel-binding + decimal CPU-exhaustion CVEs; 0.23.0 was retired on Hex).
+
+### Added
+
+- **CI for the Elixir app** — `.github/workflows/ci.yml` runs `mix format --check-formatted`, Credo (advisory until the legacy backlog is cleared) and the full test suite against Postgres 15 on every push/PR. `mix precommit` now runs format + compile + credo. Credo added as a dev dependency.
+- **`GET /health` endpoint** — unauthenticated JSON probe reporting DB reachability (200/503); the Containerfile gained a `HEALTHCHECK` hitting it, `tini` as PID 1, and `update_simple.sh` now HTTP-probes `/health` inside the new container (with eval fallback) before promoting the image.
+- **Search result sorting** — `search_collections/1` accepts a `sort` param (`relevance` default, `newest`, `oldest`, `title`), exposed as the "Sort by" dropdown on the search results page.
+
+### Fixed
+
+- **123 pre-existing test failures fixed; suite fully green (1113+ tests)** — stale tests rewritten to the current `current_scope` auth API, `/manage/metaresource` controller paths, and the pending-confirmation registration flow; `CollectionControllerTest` and dashboard `ItemLiveTest` (controllers/LiveViews that no longer exist) removed and replaced with a frontend items smoke test. Test infrastructure fixed along the way: the `user_role_assignment` fixture now accepts struct attrs, transaction fixtures create fresh items (no accidental double-loan), and session-controller tests use confirmed + onboarded users.
+- **Real bugs the tests exposed**: `mount_current_scope` crashed on invalid session tokens; `delete_setting/1` read a nonexistent `:name` field (crash + cache leak); the `SystemLog` schema declared a `users` column that doesn't exist (every system-logs query 500'd); `SearchController.index` 500'd on `?type=items`; the resource-template-property index ordered by a nonexistent `label` column; `PropertyController.create` error path 500'd (missing `vocabulary_list`); attachment ACL relied on preloaded roles that go stale after registration (now queried from the join table); `UserPresence` ETS table creation raced and could 500 concurrent page loads.
+- **Collection update crash + schema drift** — `update_collection/3` now preloads the associations it casts (`cast_assoc` raised "association not loaded" whenever callers passed a non-preloaded struct, which the collection form does on every edit save); `collection_code` gained the `unique_constraint` matching its DB unique index (duplicates now render as form errors, not 500s). A partial unique index (`lib_transactions_one_active_loan_per_item_idx`) plus `FOR UPDATE` locking close the double-checkout race, and `pay_fine` is transactional against concurrent partial payments.
+- **Compile-time env reads moved to `runtime.exs`** — Xendit keys, S3 credentials/storage-adapter selection and loan-reminder tuning are now read at boot in all environments, so releases respond to env changes without a rebuild.
+- **Registration robustness** — public-form registration falls back to the first existing node instead of a hardcoded `node_id: 1` that breaks on fresh databases; the resend-confirmation, register and forgot-password flows redirect correctly (mount-time `redirect/2`), and the reset-password "Log in" link points at the live `/login` route.
+- **Session controller tests/flow alignment** — invalid-credential login redirects to `/login`; password-update login lands on `/manage/settings/user_profile`.
+
+### Changed (frontend)
+
+- **Search results redesigned** — compact gradient search header (search bar + result count + removable filter chips) above a results bar with List/Grid toggle and Sort by; filter sidebar (keyword, location, category, media, collection type) with active-filter chips; grid cards with full-bleed covers, left-aligned metadata, hover glow and a dedicated View Details footer; compact catalog-row list view; working pagination for both search types with all filters preserved across pages/views.
+- **Home page node stat cards** — colors were runtime Tailwind classes that could resolve to an undefined class, rendering transparent cards; they now use inline hex gradients (deterministic in every build).
+- **`/collections` filter sidebar is sticky** while scrolling (it was attached to a container too short to stick).
+- **Error pages (401/404/500/503)** render safely without status/request assigns and use the app contact setting instead of a hardcoded personal email.
+- **Landing registration/search mounts** use `redirect/2` so browsers and tests follow them; the search header form preserves `glam_type` across searches.
+
+---
+
 ## [0.1.56] - 2026-12-15
 
 ### Security

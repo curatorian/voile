@@ -197,7 +197,14 @@ sleep 10
 HEALTH_PASSED=false
 for i in {1..6}; do
     if podman ps -q -f name="$APP_CONTAINER" -f status=running | grep -q .; then
-        # Try to evaluate a simple Elixir expression
+        # Primary check: HTTP /health endpoint (verifies DB reachability too).
+        if podman exec "$APP_CONTAINER" \
+             curl -fsS "http://127.0.0.1:${VOILE_PORT:-4000}/health" > /dev/null 2>&1; then
+            HEALTH_PASSED=true
+            break
+        fi
+
+        # Fallback for images without /health or curl: eval an expression
         if podman exec "$APP_CONTAINER" /app/bin/voile eval 'IO.puts("health_ok")' > /dev/null 2>&1; then
             HEALTH_PASSED=true
             break

@@ -63,7 +63,9 @@ defmodule VoileWeb.PropertyController do
         |> redirect(to: ~p"/manage/metaresource/metadata_properties/#{property}")
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        render(conn, :new, changeset: changeset)
+        conn
+        |> assign(:vocabulary_list, Metadata.list_metadata_vocabularies())
+        |> render(:new, changeset: changeset)
     end
   end
 

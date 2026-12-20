@@ -68,7 +68,7 @@ RUN mix release
 FROM ${RUNNER_IMAGE} AS final
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses5 locales ca-certificates postgresql-client \
+  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses5 locales ca-certificates postgresql-client curl tini \
   && rm -rf /var/lib/apt/lists/*
 
 # Set the locale
@@ -96,9 +96,11 @@ RUN groupadd -g 1000 voile || true \
 
 USER voile
 
-# If using an environment that doesn't automatically reap zombie processes, it is
-# advised to add an init process such as tini via `apt-get install`
-# above and adding an entrypoint. See https://github.com/krallin/tini for details
-# ENTRYPOINT ["/tini", "--"]
+# Reap zombie processes — Beam in a slim image has no other init.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+
+# Readiness probe against the ACL-free /health endpoint (checks DB reachability).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT:-4000}/health" || exit 1
 
 CMD ["/app/bin/server"]

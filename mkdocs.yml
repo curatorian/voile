@@ -193,6 +193,7 @@ nav:
       - Overview: security/index.md
   - Reference:
       - Quick Reference: reference/quick-reference.md
+      - HTML Sanitization: reference/html-sanitization.md
       - Implementation Summary: reference/implementation-summary.md
       - Migration Guide: reference/migration-guide.md
       - Migration Analysis: reference/migration-analysis.md

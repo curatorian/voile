@@ -180,11 +180,11 @@ defmodule VoileWeb.Frontend.Clearance.ShowLetter do
 
           <%!-- Body text --%>
           <div class="text-sm leading-relaxed mb-5">
-            {Phoenix.HTML.raw(HtmlSanitizeEx.basic_html(@settings["body_text"] || ""))}
+            {Phoenix.HTML.raw(Voile.Utils.HtmlSanitize.sanitize(@settings["body_text"] || ""))}
           </div>
 
           <div class="text-sm leading-relaxed mb-10">
-            {Phoenix.HTML.raw(HtmlSanitizeEx.basic_html(@settings["closing_text"] || ""))}
+            {Phoenix.HTML.raw(Voile.Utils.HtmlSanitize.sanitize(@settings["closing_text"] || ""))}
           </div>
 
           <%!-- City, date, signature --%>

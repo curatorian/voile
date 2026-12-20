@@ -1946,34 +1946,42 @@ defmodule Voile.Schema.Library.Circulation do
   Pays a fine (full or partial payment).
   """
   def pay_fine(fine_id, payment_amount, payment_method, processed_by_id, receipt_number \\ nil) do
-    case Repo.get(Fine, fine_id) do
-      %Fine{} = fine ->
-        new_paid_amount = Decimal.add(fine.paid_amount, payment_amount)
-        new_balance = Decimal.sub(fine.amount, new_paid_amount)
+    # Read-modify-write the fine inside one transaction with a row lock so
+    # concurrent partial payments cannot under-count the paid amount.
+    Repo.transaction(fn ->
+      case Repo.one(from f in Fine, where: f.id == ^fine_id, lock: "FOR UPDATE") do
+        %Fine{} = fine ->
+          new_paid_amount = Decimal.add(fine.paid_amount, payment_amount)
+          new_balance = Decimal.sub(fine.amount, new_paid_amount)
 
-        status =
-          cond do
-            Decimal.equal?(new_balance, 0) -> "paid"
-            Decimal.gt?(new_balance, 0) -> "partial_paid"
-            # overpaid
-            true -> "paid"
+          status =
+            cond do
+              Decimal.equal?(new_balance, 0) -> "paid"
+              Decimal.gt?(new_balance, 0) -> "partial_paid"
+              # overpaid
+              true -> "paid"
+            end
+
+          fine
+          |> Fine.payment_changeset(%{
+            paid_amount: new_paid_amount,
+            balance: new_balance,
+            fine_status: status,
+            payment_date: if(status == "paid", do: DateTime.utc_now(), else: fine.payment_date),
+            payment_method: payment_method,
+            processed_by_id: processed_by_id,
+            receipt_number: receipt_number
+          })
+          |> Repo.update()
+          |> case do
+            {:ok, paid_fine} -> paid_fine
+            {:error, changeset} -> Repo.rollback(changeset)
           end
 
-        fine
-        |> Fine.payment_changeset(%{
-          paid_amount: new_paid_amount,
-          balance: new_balance,
-          fine_status: status,
-          payment_date: if(status == "paid", do: DateTime.utc_now(), else: fine.payment_date),
-          payment_method: payment_method,
-          processed_by_id: processed_by_id,
-          receipt_number: receipt_number
-        })
-        |> Repo.update()
-
-      nil ->
-        {:error, "Fine not found"}
-    end
+        nil ->
+          Repo.rollback("Fine not found")
+      end
+    end)
   end
 
   @doc """
@@ -2717,7 +2725,10 @@ defmodule Voile.Schema.Library.Circulation do
   end
 
   defp validate_item_available(item_id) do
-    case Repo.get(Item, item_id) |> Repo.preload([:collection]) do
+    # Lock the item row so two concurrent checkouts of the same item are
+    # serialized — the second sees the availability flip made by the first.
+    case Repo.one(from i in Item, where: i.id == ^item_id, lock: "FOR UPDATE")
+         |> Repo.preload([:collection]) do
       %Item{availability: "available", status: "active"} = item ->
         {:ok, item}
 

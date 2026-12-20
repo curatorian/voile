@@ -93,7 +93,7 @@ defmodule VoileWeb.UserResetPasswordLiveTest do
 
       {:ok, conn} =
         lv
-        |> element(~s|main a:fl-contains("Log in")|)
+        |> element(~s|a[href="#{~p"/login"}"]|, "Log in")
         |> render_click()
         |> follow_redirect(conn, ~p"/login")
 
@@ -108,7 +108,7 @@ defmodule VoileWeb.UserResetPasswordLiveTest do
 
       {:ok, conn} =
         lv
-        |> element(~s|main a:fl-contains("Register")|)
+        |> element("a.underline.mr-2", "Register")
         |> render_click()
         |> follow_redirect(conn, ~p"/register")
 

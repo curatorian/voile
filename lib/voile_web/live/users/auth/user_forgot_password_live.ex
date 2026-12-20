@@ -65,7 +65,7 @@ defmodule VoileWeb.UserForgotPasswordLive do
       user = current_scope.user
 
       redirect_path = determine_redirect_path(user)
-      {:ok, push_navigate(socket, to: redirect_path)}
+      {:ok, redirect(socket, to: redirect_path)}
     else
       {:ok, assign_client_ip(socket) |> assign(form: to_form(%{}, as: "user"))}
     end

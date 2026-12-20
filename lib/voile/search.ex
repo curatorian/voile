@@ -92,6 +92,7 @@ defmodule Voile.Search.Collections do
   def search_collections(params \\ %{}) do
     query = Map.get(params, "q", "")
     glam_type = Map.get(params, "glam_type", "quick")
+    sort = Map.get(params, "sort", "relevance")
     # Default to "published" if status is empty or not provided
     status =
       case Map.get(params, "status", "published") do
@@ -170,18 +171,10 @@ defmodule Voile.Search.Collections do
     total_count = Repo.aggregate(filtered_query, :count, :id)
     total_pages = ceil(total_count / per_page)
 
-    # Get paginated results with relevance-based sorting
+    # Get paginated results with sorting (relevance by default)
     results =
       filtered_query
-      |> order_by([c],
-        # Prioritize exact title matches, then title contains, then recent updates
-        desc: fragment("CASE WHEN LOWER(?) = LOWER(?) THEN 3
-                            WHEN LOWER(?) LIKE LOWER(?) THEN 2
-                            ELSE 1 END", c.title, ^query, c.title, ^"%#{query}%"),
-        desc: :updated_at,
-        # Final tiebreaker for deterministic results
-        desc: :id
-      )
+      |> apply_sort(sort, query)
       |> limit(^per_page)
       |> offset(^((page - 1) * per_page))
       |> Repo.all()
@@ -194,6 +187,35 @@ defmodule Voile.Search.Collections do
       current_page: page,
       per_page: per_page
     }
+  end
+
+  # Sorting: relevance (exact-title > contains > recency) or plain orders
+  defp apply_sort(query, "newest", _query),
+    do: order_by(query, [c], desc: c.updated_at, desc: c.id)
+
+  defp apply_sort(query, "oldest", _query),
+    do: order_by(query, [c], asc: c.updated_at, asc: c.id)
+
+  defp apply_sort(query, "title", _query),
+    do: order_by(query, [c], asc: c.title, asc: c.id)
+
+  defp apply_sort(query, _sort, query_string) do
+    # Prioritize exact title matches, then title contains, then recent updates
+    order_by(query, [c],
+      desc:
+        fragment(
+          "CASE WHEN LOWER(?) = LOWER(?) THEN 3
+                            WHEN LOWER(?) LIKE LOWER(?) THEN 2
+                            ELSE 1 END",
+          c.title,
+          ^query_string,
+          c.title,
+          ^"%#{query_string}%"
+        ),
+      desc: :updated_at,
+      # Final tiebreaker for deterministic results
+      desc: :id
+    )
   end
 
   @doc """

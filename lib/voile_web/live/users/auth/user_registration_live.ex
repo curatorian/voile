@@ -130,7 +130,7 @@ defmodule VoileWeb.UserRegistrationLive do
       user = current_scope.user
 
       redirect_path = determine_redirect_path(user)
-      {:ok, push_navigate(socket, to: redirect_path)}
+      {:ok, redirect(socket, to: redirect_path)}
     else
       changeset = Accounts.change_user_registration(%User{})
 

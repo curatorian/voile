@@ -276,12 +276,13 @@ defmodule VoileWeb.Frontend.Collections.Index do
             <aside
               id="collections-sidebar"
               class={[
-                "w-72 shrink-0",
+                "w-72 shrink-0 self-start",
+                "lg:sticky lg:top-24",
                 if(@sidebar_open, do: "block", else: "hidden"),
                 "lg:block"
               ]}
             >
-              <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 sticky top-6 overflow-hidden">
+              <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
                 <%!-- Sidebar header --%>
                 <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
                   <h2 class="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wide flex items-center gap-2">

@@ -540,11 +540,12 @@ defmodule VoileWeb.Visitor.CheckIn do
     if api_url == "" do
       %{fullname: identifier, gender: nil, study_program: nil}
     else
-      # Build URL safely (avoid double slashes)
+      # Build URL safely (avoid double slashes) and encode the identifier as a
+      # single path segment so crafted input cannot alter the path or query of
+      # the API call
       url =
-        if String.ends_with?(api_url, "/"),
-          do: api_url <> identifier,
-          else: api_url <> "/" <> identifier
+        if(String.ends_with?(api_url, "/"), do: api_url, else: api_url <> "/") <>
+          URI.encode(identifier, &URI.char_unreserved?/1)
 
       case Req.get(url, receive_timeout: 5_000) do
         {:ok, %{status: 200, body: body}} ->

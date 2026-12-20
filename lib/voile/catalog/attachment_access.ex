@@ -10,6 +10,7 @@ defmodule Voile.Catalog.AttachmentAccess do
   alias Voile.Schema.Catalog.AttachmentRoleAccess
   alias Voile.Schema.Catalog.AttachmentUserAccess
   alias Voile.Schema.Accounts.User
+  alias Voile.Schema.Accounts.UserRoleAssignment
 
   @doc """
   Check if a user can access an attachment based on:
@@ -82,16 +83,23 @@ defmodule Voile.Catalog.AttachmentAccess do
   """
   def is_super_admin?(nil), do: false
 
-  def is_super_admin?(%User{} = user) do
-    user = Repo.preload(user, :roles)
-    Enum.any?(user.roles, fn role -> role.name == "super_admin" end)
+  def is_super_admin?(%User{id: user_id}) do
+    # Query the join table directly instead of preloading :roles — the user
+    # struct may carry an already-loaded (stale) roles association, which
+    # Repo.preload would not refresh.
+    from(ura in UserRoleAssignment,
+      join: r in Voile.Schema.Accounts.Role,
+      on: ura.role_id == r.id,
+      where: ura.user_id == ^user_id and r.name == "super_admin"
+    )
+    |> Repo.exists?()
   end
 
   @doc """
   Check if user has limited access to an attachment.
   This checks both role-based and user-specific access.
   """
-  def has_limited_access?(%Attachment{id: attachment_id}, %User{id: user_id} = user) do
+  def has_limited_access?(%Attachment{id: attachment_id}, %User{id: user_id}) do
     # Check user-specific access
     user_has_access =
       from(aua in AttachmentUserAccess,
@@ -102,9 +110,7 @@ defmodule Voile.Catalog.AttachmentAccess do
     if user_has_access do
       true
     else
-      # Check role-based access
-      user = Repo.preload(user, :roles)
-      role_ids = Enum.map(user.roles, & &1.id)
+      role_ids = role_ids_for(user_id)
 
       if role_ids == [] do
         false
@@ -118,6 +124,13 @@ defmodule Voile.Catalog.AttachmentAccess do
   end
 
   def has_limited_access?(_attachment, _user), do: false
+
+  # Role ids straight from the join table — never rely on a preloaded
+  # (possibly stale) :roles association on the user struct.
+  defp role_ids_for(user_id) do
+    from(ura in UserRoleAssignment, where: ura.user_id == ^user_id, select: ura.role_id)
+    |> Repo.all()
+  end
 
   @doc """
   Update access control settings for an attachment.
@@ -253,8 +266,7 @@ defmodule Voile.Catalog.AttachmentAccess do
 
       true ->
         # Authenticated users see public + their limited access
-        user = Repo.preload(user, :roles)
-        role_ids = Enum.map(user.roles, & &1.id)
+        role_ids = role_ids_for(user.id)
         now = DateTime.utc_now() |> DateTime.truncate(:second)
 
         from a in query,

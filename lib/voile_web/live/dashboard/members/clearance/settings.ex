@@ -623,11 +623,11 @@ defmodule VoileWeb.Dashboard.Members.Clearance.Settings do
 
             <%!-- Body text --%>
             <div class="leading-relaxed mb-5">
-              {Phoenix.HTML.raw(HtmlSanitizeEx.basic_html(@settings["body_text"] || ""))}
+              {Phoenix.HTML.raw(Voile.Utils.HtmlSanitize.sanitize(@settings["body_text"] || ""))}
             </div>
 
             <div class="leading-relaxed mb-10">
-              {Phoenix.HTML.raw(HtmlSanitizeEx.basic_html(@settings["closing_text"] || ""))}
+              {Phoenix.HTML.raw(Voile.Utils.HtmlSanitize.sanitize(@settings["closing_text"] || ""))}
             </div>
 
             <%!-- Signature block --%>

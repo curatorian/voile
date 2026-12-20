@@ -9,6 +9,11 @@ defmodule VoileWeb.SearchHTML do
   embed_templates "*"
 
   @doc """
+  Returns collection type options {label, value} for the filter sidebar.
+  """
+  defdelegate collection_type_options(), to: Voile.Schema.Catalog.Collection
+
+  @doc """
   Returns CSS classes for status badges
   """
   def status_class(status) do

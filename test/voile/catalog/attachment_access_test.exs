@@ -149,8 +149,9 @@ defmodule Voile.Catalog.AttachmentAccessTest do
           admin_user
         )
 
-      assert updated.embargo_start_date == start_date
-      assert updated.embargo_end_date == end_date
+      # utc_datetime columns truncate to the second
+      assert updated.embargo_start_date == DateTime.truncate(start_date, :second)
+      assert updated.embargo_end_date == DateTime.truncate(end_date, :second)
     end
 
     test "validates embargo dates" do

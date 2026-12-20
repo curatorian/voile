@@ -9,6 +9,9 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.FormCollectionHelper do
   alias Voile.Repo
   alias Voile.Schema.Master
   alias Voile.Schema.Metadata
+  alias Voile.Utils.RemoteUrl
+
+  @max_thumbnail_size 20 * 1024 * 1024
 
   @doc """
   Ensures the collection has a unique UUID that won't cause barcode collisions.
@@ -1127,128 +1130,161 @@ defmodule VoileWeb.Dashboard.Catalog.CollectionLive.FormCollectionHelper do
   end
 
   def handle_add_thumbnail_from_url(url, socket) do
-    if url == "" or url == nil do
+    if url in ["", nil] do
       {:noreply, put_flash(socket, :error, "Please provide a valid URL")}
     else
-      # Fetch the image from URL
-      case Req.get(url, redirect: true, receive_timeout: 10_000, connect_timeout: 5_000) do
-        {:ok, %{status: 200, body: body, headers: headers}} ->
-          # Check if it's an image
-          content_type =
-            case headers["content-type"] || headers["Content-Type"] do
-              [ct | _] when is_binary(ct) -> ct
-              ct when is_binary(ct) -> ct
-              _ -> ""
+      # SSRF protection: only fetch http(s) URLs whose host does not resolve
+      # to a private/loopback/link-local address.
+      if RemoteUrl.safe_remote_url?(url) do
+        # Fetch the image from URL. Redirects are not followed (a redirect
+        # could point at internal services) and the body is streamed with a
+        # size cap so a large file cannot exhaust memory.
+        case fetch_image_from_url(url) do
+          {:ok, %{status: 200, body: body, headers: headers}} when is_list(body) ->
+            if IO.iodata_length(body) > @max_thumbnail_size do
+              {:noreply, put_flash(socket, :error, "Image exceeds the maximum size of 20 MB")}
+            else
+              install_thumbnail_from_url(url, body, headers, socket)
             end
 
-          if String.starts_with?(content_type, "image/") do
-            # Determine filename
-            filename =
-              case headers["content-disposition"] do
-                [cd | _] ->
-                  case Regex.run(~r/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/, cd) do
-                    [_, _, _, filename] -> filename
-                    [_, filename] -> filename
-                    _ -> Path.basename(url)
-                  end
+          {:ok, %{status: status}} ->
+            {:noreply, put_flash(socket, :error, "Failed to fetch image: HTTP #{status}")}
 
-                _ ->
-                  Path.basename(url)
-              end
+          {:error, error} ->
+            {:noreply, put_flash(socket, :error, "Failed to fetch image: #{inspect(error)}")}
+        end
+      else
+        {:noreply, put_flash(socket, :error, "URL is not allowed")}
+      end
+    end
+  end
 
-            # Create temp file
-            temp_path =
-              Path.join(
-                System.tmp_dir(),
-                "thumbnail_#{:crypto.strong_rand_bytes(8) |> Base.encode16()}_#{filename}"
-              )
+  defp fetch_image_from_url(url) do
+    Req.get(url,
+      redirect: false,
+      receive_timeout: 10_000,
+      connect_timeout: 5_000,
+      into: fn {:data, data}, {req, resp} ->
+        body = [data | List.wrap(resp.body)]
 
-            File.write!(temp_path, body)
+        if IO.iodata_length(body) > @max_thumbnail_size do
+          {:halt, {req, %{resp | body: body}}}
+        else
+          {:cont, {req, %{resp | body: body}}}
+        end
+      end
+    )
+  end
 
-            # Create Plug.Upload
-            upload = %Plug.Upload{
-              path: temp_path,
-              filename: filename,
-              content_type: content_type
-            }
+  defp install_thumbnail_from_url(url, body, headers, socket) do
+    # Check if it's an image
+    content_type =
+      case headers["content-type"] || headers["Content-Type"] do
+        [ct | _] when is_binary(ct) -> ct
+        ct when is_binary(ct) -> ct
+        _ -> ""
+      end
 
-            # Upload to storage
-            collection = socket.assigns.collection
-            unit_id = collection.unit_id || socket.assigns.form.params["unit_id"]
-
-            case Storage.upload(upload,
-                   folder: "thumbnails",
-                   generate_filename: true,
-                   unit_id: unit_id
-                 ) do
-              {:ok, file_url} ->
-                # Create attachment
-                file_size = byte_size(body)
-                entry = %{client_name: filename, client_type: content_type}
-
-                case create_thumbnail_attachment(collection, file_url, entry, file_size, unit_id) do
-                  {:ok, attachment} ->
-                    # Update form
-                    updated_params =
-                      socket.assigns.form.params
-                      |> Map.put("thumbnail", file_url)
-                      |> Map.put("thumbnail_source", "url")
-                      |> Map.put("thumbnail_attachment_id", attachment.id)
-
-                    changeset =
-                      Catalog.change_collection(socket.assigns.collection, updated_params)
-
-                    # Clean up temp file
-                    File.rm(temp_path)
-
-                    socket =
-                      socket
-                      |> assign(:form, to_form(changeset, action: :validate))
-                      |> assign(:thumbnail_source, "url")
-                      |> assign(:thumbnail_attachment_id, attachment.id)
-                      |> assign(:asset_vault_files, Catalog.list_all_attachments())
-                      |> put_flash(:info, "Thumbnail added from URL successfully")
-
-                    {:noreply, socket}
-
-                  :ok ->
-                    # Update form without attachment_id
-                    updated_params =
-                      socket.assigns.form.params
-                      |> Map.put("thumbnail", file_url)
-                      |> Map.put("thumbnail_source", "url")
-                      |> Map.put("thumbnail_attachment_id", nil)
-
-                    changeset =
-                      Catalog.change_collection(socket.assigns.collection, updated_params)
-
-                    File.rm(temp_path)
-
-                    socket =
-                      socket
-                      |> assign(:form, to_form(changeset, action: :validate))
-                      |> assign(:thumbnail_source, "url")
-                      |> assign(:thumbnail_attachment_id, nil)
-                      |> assign(:asset_vault_files, Catalog.list_all_attachments())
-                      |> put_flash(:info, "Thumbnail added from URL successfully")
-
-                    {:noreply, socket}
-                end
-
-              {:error, error} ->
-                File.rm(temp_path)
-                {:noreply, put_flash(socket, :error, "Failed to upload image: #{inspect(error)}")}
+    if String.starts_with?(content_type, "image/") do
+      # Determine filename
+      filename =
+        case headers["content-disposition"] do
+          [cd | _] ->
+            case Regex.run(~r/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/, cd) do
+              [_, _, _, filename] -> filename
+              [_, filename] -> filename
+              _ -> Path.basename(url)
             end
-          else
-            {:noreply, put_flash(socket, :error, "URL does not point to a valid image")}
+
+          _ ->
+            Path.basename(url)
+        end
+
+      # Create temp file
+      temp_path =
+        Path.join(
+          System.tmp_dir(),
+          "thumbnail_#{:crypto.strong_rand_bytes(8) |> Base.encode16()}_#{filename}"
+        )
+
+      File.write!(temp_path, body)
+
+      # Create Plug.Upload
+      upload = %Plug.Upload{
+        path: temp_path,
+        filename: filename,
+        content_type: content_type
+      }
+
+      # Upload to storage
+      collection = socket.assigns.collection
+      unit_id = collection.unit_id || socket.assigns.form.params["unit_id"]
+
+      case Storage.upload(upload,
+             folder: "thumbnails",
+             generate_filename: true,
+             unit_id: unit_id
+           ) do
+        {:ok, file_url} ->
+          # Create attachment
+          file_size = byte_size(body)
+          entry = %{client_name: filename, client_type: content_type}
+
+          case create_thumbnail_attachment(collection, file_url, entry, file_size, unit_id) do
+            {:ok, attachment} ->
+              # Update form
+              updated_params =
+                socket.assigns.form.params
+                |> Map.put("thumbnail", file_url)
+                |> Map.put("thumbnail_source", "url")
+                |> Map.put("thumbnail_attachment_id", attachment.id)
+
+              changeset =
+                Catalog.change_collection(socket.assigns.collection, updated_params)
+
+              # Clean up temp file
+              File.rm(temp_path)
+
+              socket =
+                socket
+                |> assign(:form, to_form(changeset, action: :validate))
+                |> assign(:thumbnail_source, "url")
+                |> assign(:thumbnail_attachment_id, attachment.id)
+                |> assign(:asset_vault_files, Catalog.list_all_attachments())
+                |> put_flash(:info, "Thumbnail added from URL successfully")
+
+              {:noreply, socket}
+
+            :ok ->
+              # Update form without attachment_id
+              updated_params =
+                socket.assigns.form.params
+                |> Map.put("thumbnail", file_url)
+                |> Map.put("thumbnail_source", "url")
+                |> Map.put("thumbnail_attachment_id", nil)
+
+              changeset =
+                Catalog.change_collection(socket.assigns.collection, updated_params)
+
+              File.rm(temp_path)
+
+              socket =
+                socket
+                |> assign(:form, to_form(changeset, action: :validate))
+                |> assign(:thumbnail_source, "url")
+                |> assign(:thumbnail_attachment_id, nil)
+                |> assign(:asset_vault_files, Catalog.list_all_attachments())
+                |> put_flash(:info, "Thumbnail added from URL successfully")
+
+              {:noreply, socket}
           end
 
-        {:ok, %{status: status}} ->
-          {:noreply, put_flash(socket, :error, "Failed to fetch image: HTTP #{status}")}
-
         {:error, error} ->
-          {:noreply, put_flash(socket, :error, "Failed to fetch image: #{inspect(error)}")}
+          File.rm(temp_path)
+          {:noreply, put_flash(socket, :error, "Failed to upload image: #{inspect(error)}")}
       end
+    else
+      {:noreply, put_flash(socket, :error, "URL does not point to a valid image")}
     end
   end
 end

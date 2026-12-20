@@ -268,7 +268,7 @@ defmodule Voile.Schema.System do
   def delete_setting(%Setting{} = setting) do
     case Repo.delete(setting) do
       {:ok, deleted} ->
-        :persistent_term.erase({__MODULE__, :setting_cache, deleted.name})
+        :persistent_term.erase({__MODULE__, :setting_cache, deleted.setting_name})
         {:ok, deleted}
 
       error ->

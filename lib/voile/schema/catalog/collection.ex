@@ -88,6 +88,7 @@ defmodule Voile.Schema.Catalog.Collection do
     |> cast_assoc(:attachments, with: &Attachment.changeset/2, required: false)
     |> validate_length(:collection_code, max: 255)
     |> validate_length(:collection_type, max: 255)
+    |> unique_constraint(:collection_code)
     |> validate_required(
       [:title, :description, :status, :access_level, :creator_id, :type_id, :thumbnail],
       message: "This field is required"

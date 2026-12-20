@@ -135,21 +135,25 @@ defmodule Voile.Analytics.Dashboard do
     |> Repo.one()
   end
 
-  # Helper function to get gradient class for node colors
+  # Helper function to get gradient colors for node cards.
+  # Hex pairs are applied via inline styles — runtime Tailwind classes are
+  # fragile (they depend on the class happening to appear in scanned source).
+  # Pair 4 is the Voile brand gradient (primary -> accent).
   @node_colors [
-    "from-blue-400 to-blue-600",
-    "from-green-400 to-green-600",
-    "from-indigo-400 to-indigo-600",
-    "voile-gradient",
-    "from-pink-400 to-pink-600",
-    "from-yellow-400 to-yellow-600",
-    "from-red-400 to-red-600",
-    "from-teal-400 to-teal-600"
+    {"#3b82f6", "#1d4ed8"},
+    {"#22c55e", "#15803d"},
+    {"#818cf8", "#4338ca"},
+    {"#9333ea", "#ec4899"},
+    {"#f472b6", "#be185d"},
+    {"#fbbf24", "#b45309"},
+    {"#f87171", "#b91c1c"},
+    {"#2dd4bf", "#0f766e"}
   ]
 
   defp pick_node_color(id) do
     idx = :erlang.phash2(id, length(@node_colors))
-    Enum.at(@node_colors, idx)
+    {from, to} = Enum.at(@node_colors, idx)
+    %{from: from, to: to}
   end
 
   @doc """

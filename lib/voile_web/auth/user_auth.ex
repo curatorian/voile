@@ -523,11 +523,10 @@ defmodule VoileWeb.UserAuth do
   end
 
   defp mount_current_scope(socket, session) do
-    {user, _token_inserted_at} =
-      if user_token = session["user_token"] do
-        Accounts.get_user_by_session_token(user_token)
-      else
-        {nil, nil}
+    user =
+      case session["user_token"] && Accounts.get_user_by_session_token(session["user_token"]) do
+        {user, _token_inserted_at} -> user
+        _ -> nil
       end
 
     user = Voile.Repo.preload(user, [:roles, :user_type, :node])

@@ -21,6 +21,13 @@ defmodule VoileWeb.SearchController do
     search_type = Map.get(params, "type", "universal")
     glam_type = Map.get(params, "glam_type", "quick")
     media_type = Map.get(params, "media_type", "all")
+    unit_id = Map.get(params, "unit_id", "")
+    collection_type = Map.get(params, "collection_type", "")
+    sort = Map.get(params, "sort", "relevance")
+    # Result presentation: "grid" (gallery cards, default) or "list" (rows)
+    view = if Map.get(params, "view", "grid") == "list", do: "list", else: "grid"
+    # Mobile: the filter sidebar is toggled via ?filters=open
+    filters_open = Map.get(params, "filters") == "open"
     page = Voile.Utils.Pagination.parse_page(Map.get(params, "page"))
     per_page = get_per_page_for_search_type(search_type)
 
@@ -41,70 +48,53 @@ defmodule VoileWeb.SearchController do
       "glam_type" => glam_type,
       "type" => search_type,
       "media_type" => media_type,
+      "unit_id" => unit_id,
+      "collection_type" => collection_type,
+      "sort" => sort,
       "page" => Integer.to_string(page),
       "per_page" => Integer.to_string(per_page),
       "status" => "published"
     }
 
-    # Transform results based on search type to match template expectations
+    # Transform results into one consistent shape for the template: nested
+    # collections + top-level pagination fields.
     results =
       if String.trim(query) != "" do
         raw_results = SearchCollections.search_collections(search_params)
 
-        case search_type do
-          "universal" ->
-            # For universal search, focus on collections only (items are part of collections)
-            %{
-              total_results: raw_results.total_count,
-              collections: %{
-                results: raw_results.results,
-                total: raw_results.total_count,
-                page: raw_results.current_page,
-                total_pages: raw_results.total_pages,
-                has_prev: raw_results.current_page > 1,
-                has_next: raw_results.current_page < raw_results.total_pages
-              }
-            }
-
-          "collections" ->
-            # For collection-only search, provide flat structure with pagination
-            %{
-              results: raw_results.results,
-              total_results: raw_results.total_count,
-              page: raw_results.current_page,
-              total_pages: raw_results.total_pages,
-              has_prev: raw_results.current_page > 1,
-              has_next: raw_results.current_page < raw_results.total_pages,
-              per_page: per_page
-            }
-        end
+        %{
+          total_results: raw_results.total_count,
+          page: raw_results.current_page,
+          total_pages: raw_results.total_pages,
+          per_page: raw_results.per_page,
+          has_prev: raw_results.current_page > 1,
+          has_next: raw_results.current_page < raw_results.total_pages,
+          collections: %{
+            results: raw_results.results,
+            total: raw_results.total_count,
+            page: raw_results.current_page,
+            total_pages: raw_results.total_pages,
+            has_prev: raw_results.current_page > 1,
+            has_next: raw_results.current_page < raw_results.total_pages
+          }
+        }
       else
-        # Empty results for empty query
-        case search_type do
-          "universal" ->
-            %{
-              total_results: 0,
-              collections: %{
-                results: [],
-                total: 0,
-                page: page,
-                total_pages: 0,
-                has_prev: false,
-                has_next: false
-              }
-            }
-
-          _ ->
-            %{
-              results: [],
-              total_results: 0,
-              page: page,
-              total_pages: 0,
-              has_prev: false,
-              has_next: false,
-              per_page: per_page
-            }
-        end
+        %{
+          total_results: 0,
+          page: page,
+          total_pages: 0,
+          per_page: per_page,
+          has_prev: false,
+          has_next: false,
+          collections: %{
+            results: [],
+            total: 0,
+            page: page,
+            total_pages: 0,
+            has_prev: false,
+            has_next: false
+          }
+        }
       end
 
     render(conn, :index, %{
@@ -113,6 +103,12 @@ defmodule VoileWeb.SearchController do
       search_type: search_type,
       glam_type: glam_type,
       media_type: media_type,
+      unit_id: unit_id,
+      collection_type: collection_type,
+      sort: sort,
+      view: view,
+      filters_open: filters_open,
+      nodes: get_all_nodes(),
       page: page
     })
   end

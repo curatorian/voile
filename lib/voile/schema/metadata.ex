@@ -747,7 +747,8 @@ defmodule Voile.Schema.Metadata do
 
     query =
       from(rtp in ResourceTemplateProperty,
-        order_by: [asc: rtp.label],
+        order_by: [asc: rtp.position],
+        preload: [:resource_template, :property],
         limit: ^per_page,
         offset: ^offset
       )

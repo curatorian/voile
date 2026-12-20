@@ -16,7 +16,7 @@
           <p class="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {gettext("Requested URL:")}
             <code class="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded text-xs break-all">
-              {@requested_url}
+              {assigns[:requested_url] || "(unknown)"}
             </code>
           </p>
           <p class="text-lg text-gray-600 dark:text-gray-300 max-w-xl">
@@ -40,7 +40,7 @@
           </div>
           <div class="flex w-full mt-4">
             <.link
-              href="mailto:chrisna.adhi@unpad.ac.id"
+              href={"mailto:" <> app_contact_email}
               class="flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-red-500 text-white hover:bg-red-600 w-full"
             >
               <.icon name="hero-envelope" class="w-5 h-5" />
@@ -56,23 +56,24 @@
               <span class="text-xs text-gray-500 dark:text-gray-400">
                 {gettext("Status Code")}:
               </span>
-              <span class="text-sm font-mono text-gray-900 dark:text-white">{@status}</span>
+              <span class="text-sm font-mono text-gray-900 dark:text-white">{assigns[:status] ||
+                assigns[:status_code] || "?"}</span>
             </div>
             <div>
               <span class="text-xs text-gray-500 dark:text-gray-400">
                 {gettext("Requested URL")}:
               </span>
               <span class="text-sm font-mono text-gray-900 dark:text-white break-all">
-                {@requested_url}
+                {assigns[:requested_url] || "(unknown)"}
               </span>
             </div>
-            <%= if @request_id do %>
+            <%= if assigns[:request_id] do %>
               <div>
                 <span class="text-xs text-gray-500 dark:text-gray-400">
                   {gettext("Request ID")}:
                 </span>
                 <span class="text-sm font-mono text-gray-900 dark:text-white">
-                  {@request_id}
+                  {assigns[:request_id]}
                 </span>
               </div>
             <% else %>
