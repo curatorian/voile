@@ -4049,6 +4049,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#persistence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Persistence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#logs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5073,6 +5084,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../reference/api-docs-tooling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Docs Tooling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../reference/implementation-summary/" class="md-nav__link">
         
   
@@ -5579,6 +5618,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#persistence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Persistence
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#logs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5918,15 +5968,27 @@ counter in <code>stats/0</code> increments. This cap is a compile-time setting
 <li><strong>Normal Priority</strong>: Manual reminders from librarians</li>
 </ul>
 <p>Higher priority emails are processed before lower priority ones.</p>
+<h2 id="persistence">Persistence<a class="headerlink" href="#persistence" title="Permanent link">&para;</a></h2>
+<p>Jobs are stored in the <code>lib_email_queue</code> table and reference the email
+action as <code>{module, function, args}</code> with JSON-serializable IDs — closures
+cannot survive a restart. This means:</p>
+<ul>
+<li><strong>A deploy or crash never loses queued email</strong> — rows marked <code>processing</code>
+  when the app died are re-queued on boot; <code>queued</code> rows are simply picked
+  up again by the new instance.</li>
+<li>Failed jobs that exhaust their retries are parked with <code>status = 'failed'</code>
+  and a <code>last_error</code>, kept for inspection (<code>Voile.Notifications.EmailQueueJob</code>).</li>
+<li><code>clear_queue/0</code> parks queued jobs as <code>failed</code> with a "Cleared by operator"
+  error rather than deleting them.</li>
+</ul>
 <h2 id="logs">Logs<a class="headerlink" href="#logs" title="Permanent link">&para;</a></h2>
 <p>The queue logs all activity. In production there is <strong>no <code>/var/log/voile/error.log</code></strong> — Voile
 logs structured JSON to stdout (<code>LoggerJSON.Formatters.GoogleCloud</code>, see
 <a href="../../observability/">Observability</a>), so read logs via <code>podman logs voile-app</code>, your
 log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example output:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>Email queue started with delay: 2000ms
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>Email queued: email_12345 (priority: normal, queue size: 15)
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>Processing email job: email_12345 (attempt 1/4)
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>Email sent successfully: email_12345
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>Email queue started with delay: 2000ms (durable, DB-backed)
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>Processing email job: &lt;uuid&gt; Voile.Notifications.LoanReminderEmail.send_reminder_email_by_ids (attempt 1/4)
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>Email sent successfully: &lt;uuid&gt;
 </code></pre></div>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <h3 id="emails-not-sending">Emails Not Sending<a class="headerlink" href="#emails-not-sending" title="Permanent link">&para;</a></h3>
@@ -5951,6 +6013,14 @@ log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example out
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="c1"># or query the email entries in OpenObserve if log shipping is enabled</span>
 </code></pre></div></p>
 </li>
+<li>
+<p><strong>Inspect the persisted jobs directly</strong> (requires psql/DBeaver access):
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="k">SELECT</span><span class="w"> </span><span class="n">module</span><span class="p">,</span><span class="w"> </span><span class="k">function</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">attempts</span><span class="p">,</span><span class="w"> </span><span class="n">last_error</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="k">FROM</span><span class="w"> </span><span class="n">lib_email_queue</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">updated_at</span><span class="w"> </span><span class="k">DESC</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="k">LIMIT</span><span class="w"> </span><span class="mi">20</span><span class="p">;</span>
+</code></pre></div></p>
+</li>
 </ol>
 <h3 id="too-many-failed-emails">Too Many Failed Emails<a class="headerlink" href="#too-many-failed-emails" title="Permanent link">&para;</a></h3>
 <p>If <code>failed</code> count is high in stats:</p>
@@ -5959,24 +6029,26 @@ log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example out
 <li><strong>Verify network connectivity</strong> to SMTP server</li>
 <li><strong>Check if being rate limited</strong> by email provider</li>
 <li><strong>Increase delay</strong> between emails</li>
+<li><strong>Inspect <code>last_error</code> on parked jobs</strong> via the SQL above</li>
 </ol>
 <h3 id="queue-growing-too-large">Queue Growing Too Large<a class="headerlink" href="#queue-growing-too-large" title="Permanent link">&para;</a></h3>
 <p>If <code>queue_size</code> keeps growing:</p>
 <ol>
 <li>
 <p><strong>Check if EmailQueue process is running:</strong>
-   <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nc">Process</span><span class="o">.</span><span class="n">whereis</span><span class="p">(</span><span class="nc">Voile.Notifications.EmailQueue</span><span class="p">)</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="c1"># Should return a PID</span>
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nc">Process</span><span class="o">.</span><span class="n">whereis</span><span class="p">(</span><span class="nc">Voile.Notifications.EmailQueue</span><span class="p">)</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="c1"># Should return a PID</span>
 </code></pre></div></p>
 </li>
 <li>
 <p><strong>Check if processing is stuck:</strong>
-   <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="c1"># Look for errors in the logs</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>podman<span class="w"> </span>logs<span class="w"> </span>voile-app<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span><span class="s2">"email"</span>
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="c1"># Look for errors in the logs</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>podman<span class="w"> </span>logs<span class="w"> </span>voile-app<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span><span class="s2">"email"</span>
 </code></pre></div></p>
 </li>
 <li>
-<p><strong>Restart the application</strong> if queue is stuck</p>
+<p><strong>Restart the application</strong> if queue is stuck — queued jobs survive the
+   restart and processing resumes automatically</p>
 </li>
 </ol>
 <h2 id="performance-tips">Performance Tips<a class="headerlink" href="#performance-tips" title="Permanent link">&para;</a></h2>
@@ -5984,13 +6056,13 @@ log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example out
 <ol>
 <li>
 <p><strong>Use faster delay</strong> during off-peak hours:
-   <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_EMAIL_QUEUE_DELAY</span><span class="o">=</span><span class="m">1000</span><span class="w">  </span><span class="c1"># 1 second</span>
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_EMAIL_QUEUE_DELAY</span><span class="o">=</span><span class="m">1000</span><span class="w">  </span><span class="c1"># 1 second</span>
 </code></pre></div></p>
 </li>
 <li>
 <p><strong>Schedule reminders at night</strong>:
-   <div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="c1"># Run at 2 AM when email traffic is low</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_LOAN_REMINDER_INTERVAL</span><span class="o">=</span><span class="m">86400000</span>
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="c1"># Run at 2 AM when email traffic is low</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_LOAN_REMINDER_INTERVAL</span><span class="o">=</span><span class="m">86400000</span>
 </code></pre></div></p>
 </li>
 <li>
@@ -6001,7 +6073,7 @@ log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example out
 <ol>
 <li>
 <p><strong>Use conservative delay</strong> to stay safe:
-   <div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_EMAIL_QUEUE_DELAY</span><span class="o">=</span><span class="m">3000</span><span class="w">  </span><span class="c1"># 3 seconds</span>
+   <div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">VOILE_EMAIL_QUEUE_DELAY</span><span class="o">=</span><span class="m">3000</span><span class="w">  </span><span class="c1"># 3 seconds</span>
 </code></pre></div></p>
 </li>
 <li>
@@ -6010,17 +6082,19 @@ log aggregator (e.g. OpenObserve), or <code>bin/voile remote</code>. Example out
 </ol>
 <h2 id="integration-with-scheduler">Integration with Scheduler<a class="headerlink" href="#integration-with-scheduler" title="Permanent link">&para;</a></h2>
 <p>The scheduler automatically uses the queue:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="c1"># When scheduler runs, emails are queued, not sent immediately</span>
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="kd">def</span><span class="w"> </span><span class="n">send_member_reminder</span><span class="p">(</span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="n">transactions</span><span class="p">,</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">)</span><span class="w"> </span><span class="k">do</span>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">  </span><span class="c1"># Email is queued here</span>
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">  </span><span class="nc">EmailQueue</span><span class="o">.</span><span class="n">enqueue</span><span class="p">(</span>
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nc">LoanReminderEmail</span><span class="o">.</span><span class="n">send_reminder_email</span><span class="p">(</span><span class="n">member</span><span class="p">,</span><span class="w"> </span><span class="n">transactions</span><span class="p">,</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">)</span><span class="w"> </span><span class="k">end</span><span class="p">,</span>
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">    </span><span class="ss">metadata</span><span class="p">:</span><span class="w"> </span><span class="p">%{</span><span class="ss">member_id</span><span class="p">:</span><span class="w"> </span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="ss">type</span><span class="p">:</span><span class="w"> </span><span class="ss">:reminder</span><span class="p">}</span>
-<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="w">  </span><span class="p">)</span>
-<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>
-<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">  </span><span class="c1"># PubSub notifications are sent immediately (no queue)</span>
-<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="w">  </span><span class="nc">LoanReminderNotifier</span><span class="o">.</span><span class="n">broadcast_loan_reminder</span><span class="p">(</span><span class="n">transaction</span><span class="p">,</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">)</span>
-<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a><span class="k">end</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="c1"># When scheduler runs, emails are queued, not sent immediately</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kd">def</span><span class="w"> </span><span class="n">send_member_reminder</span><span class="p">(</span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="n">transactions</span><span class="p">,</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">)</span><span class="w"> </span><span class="k">do</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">  </span><span class="c1"># Email is queued here — the queue persists IDs only (JSON-serializable),</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">  </span><span class="c1"># and the email module re-materializes records at send time</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">  </span><span class="nc">EmailQueue</span><span class="o">.</span><span class="n">enqueue</span><span class="p">(</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">    </span><span class="p">{</span><span class="nc">LoanReminderEmail</span><span class="p">,</span><span class="w"> </span><span class="ss">:send_reminder_email_by_ids</span><span class="p">,</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="w">     </span><span class="p">[</span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="nc">Enum</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">transactions</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="ni">&amp;1</span><span class="o">.</span><span class="n">id</span><span class="p">),</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">]},</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">    </span><span class="ss">metadata</span><span class="p">:</span><span class="w"> </span><span class="p">%{</span><span class="ss">member_id</span><span class="p">:</span><span class="w"> </span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="ss">type</span><span class="p">:</span><span class="w"> </span><span class="ss">:reminder</span><span class="p">}</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="w">  </span><span class="p">)</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="w">  </span><span class="c1"># PubSub notifications are sent immediately (no queue)</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="w">  </span><span class="nc">LoanReminderNotifier</span><span class="o">.</span><span class="n">broadcast_loan_reminder</span><span class="p">(</span><span class="n">transaction</span><span class="p">,</span><span class="w"> </span><span class="n">days_before_due</span><span class="p">)</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="k">end</span>
 </code></pre></div>
 <p><strong>Key Points:</strong>
 - ✅ Emails are queued (rate-limited)

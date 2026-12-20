@@ -4547,6 +4547,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Version-Agnostic Release App Directory">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pulling-versioned-images-from-ghcr-ci-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pulling versioned images from GHCR (CI-built)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#local-release-app-directory-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local (release-app directory resolution)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4856,6 +4884,34 @@
     
   
     HTML Sanitization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-docs-tooling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Docs Tooling
   
 
     
@@ -5268,6 +5324,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Version-Agnostic Release App Directory">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pulling-versioned-images-from-ghcr-ci-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pulling versioned images from GHCR (CI-built)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#local-release-app-directory-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local (release-app directory resolution)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -5513,11 +5597,27 @@ not abort the deployment. The update scripts (<code>update_simple.sh</code>,
 <code>update_full.sh</code>) run <code>Voile.Release.migrate()</code> against the <strong>new</strong> image while
 the old container keeps serving traffic.</p>
 <h2 id="version-agnostic-release-app-directory">Version-Agnostic Release App Directory<a class="headerlink" href="#version-agnostic-release-app-directory" title="Permanent link">&para;</a></h2>
+<h3 id="pulling-versioned-images-from-ghcr-ci-built">Pulling versioned images from GHCR (CI-built)<a class="headerlink" href="#pulling-versioned-images-from-ghcr-ci-built" title="Permanent link">&para;</a></h3>
+<p>Every version tag triggers a registry build — no local image build needed on
+the server:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># One-time per release: tag and push from the dev machine</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>git<span class="w"> </span>tag<span class="w"> </span>v0.1.58<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </span>v0.1.58
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="c1"># On the server: pull the exact version (plus 0.1 minor and latest)</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>podman<span class="w"> </span>pull<span class="w"> </span>ghcr.io/curatorian/voile:0.1.58
+</code></pre></div>
+<p>The workflow (<code>.github/workflows/release-image.yml</code>) fails if the tag version
+does not match <code>@version</code> in <code>mix.exs</code>, so an image can never ship with a
+mismatched release version. Each push also tags <code>major.minor</code> and <code>latest</code>.
+To mirror the image to quay.io instead, add <code>REGISTRY_SECRET</code>-style
+login steps in the workflow and swap the <code>images:</code> value — the build and
+tagging steps are registry-agnostic.</p>
+<h3 id="local-release-app-directory-resolution">Local (release-app directory resolution)<a class="headerlink" href="#local-release-app-directory-resolution" title="Permanent link">&para;</a></h3>
 <p>Since <strong>v0.1.50</strong>, all deploy/update/manage scripts resolve the release's
 actual app directory from the image instead of hardcoding
 <code>/app/lib/voile-&lt;version&gt;</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># resolve_app_lib_dir() — present in deploy.sh, update_*.sh, manage.sh</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>podman<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--entrypoint<span class="w"> </span>sh<span class="w"> </span><span class="s2">"</span><span class="nv">$img</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span><span class="s1">'ls -d /app/lib/voile-* | head -1'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># resolve_app_lib_dir() — present in deploy.sh, update_*.sh, manage.sh</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>podman<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--entrypoint<span class="w"> </span>sh<span class="w"> </span><span class="s2">"</span><span class="nv">$img</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span><span class="s1">'ls -d /app/lib/voile-* | head -1'</span>
 </code></pre></div>
 <p>The resolved path (e.g. <code>/app/lib/voile-0.1.55</code>) is used for the uploads
 volume mount alongside <code>/app/priv/static/uploads</code>. If introspection fails, the
@@ -5532,15 +5632,15 @@ pointing at a nonexistent <code>/app/lib/voile-&lt;other-version&gt;</code> path
 </div>
 <h2 id="running-postgresql-manually">Running PostgreSQL Manually<a class="headerlink" href="#running-postgresql-manually" title="Permanent link">&para;</a></h2>
 <p>The scripts use PostgreSQL 15 with data on <code>/data/voile/postgres</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>podman<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span>--name<span class="w"> </span>voile-db<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span>--pod<span class="w"> </span>voile-pod<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span>--restart<span class="w"> </span>unless-stopped<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_USER</span><span class="o">=</span>voile<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span>...<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_DB</span><span class="o">=</span>voile_prod<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">  </span>-v<span class="w"> </span>/data/voile/postgres:/var/lib/postgresql/data:Z<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">  </span>docker.io/library/postgres:15
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>podman<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span>--name<span class="w"> </span>voile-db<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span>--pod<span class="w"> </span>voile-pod<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span>--restart<span class="w"> </span>unless-stopped<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_USER</span><span class="o">=</span>voile<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span>...<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_DB</span><span class="o">=</span>voile_prod<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span>-v<span class="w"> </span>/data/voile/postgres:/var/lib/postgresql/data:Z<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">  </span>docker.io/library/postgres:15
 </code></pre></div>
 <p>The app connects to it via <code>localhost</code> (same pod/network namespace), hence
 <code>DATABASE_HOST=localhost</code>.</p>
@@ -5557,13 +5657,13 @@ pointing at a nonexistent <code>/app/lib/voile-&lt;other-version&gt;</code> path
 </ul>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>
 <h3 id="container-exits-immediately">Container exits immediately<a class="headerlink" href="#container-exits-immediately" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>podman<span class="w"> </span>logs<span class="w"> </span>voile-app<span class="w"> </span>--tail<span class="w"> </span><span class="m">100</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>podman<span class="w"> </span>logs<span class="w"> </span>voile-app<span class="w"> </span>--tail<span class="w"> </span><span class="m">100</span>
 </code></pre></div>
 <p>Most common causes: missing <code>VOILE_SECRET_KEY</code> or <code>VOILE_DATABASE_URL</code>
 (required and raised on at boot), wrong <code>PHX_HOST</code> origin check.</p>
 <h3 id="database-connection-issues">Database connection issues<a class="headerlink" href="#database-connection-issues" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>podman<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>voile-db<span class="w"> </span>pg_isready<span class="w"> </span>-U<span class="w"> </span>voile
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>./scripts/manage.sh<span class="w"> </span>logs-db
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>podman<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>voile-db<span class="w"> </span>pg_isready<span class="w"> </span>-U<span class="w"> </span>voile
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>./scripts/manage.sh<span class="w"> </span>logs-db
 </code></pre></div>
 <p>The release's <code>Voile.Release.migrate()</code> retries with backoff if the database
 is not ready yet, so a slow Postgres start usually resolves itself.</p>
