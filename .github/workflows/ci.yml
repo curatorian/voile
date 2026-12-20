@@ -82,8 +82,11 @@ jobs:
         run: mix test
 
       # Dialyzer gates NEW violations; known ones are listed in
-      # dialyzer.ignore-warnings.exs. The PLT is cached — first run is slow,
-      # subsequent runs are fast. Remove an ignore entry when the code is fixed.
+      # dialyzer.ignore-warnings.exs. Runs in the dev env: in MIX_ENV=test
+      # the test-support modules get analyzed and ExUnit compile-time macros
+      # produce fake "Function does not exist" warnings. The PLT is cached —
+      # first run is slow, subsequent runs are fast. Remove an ignore entry
+      # when the underlying code is fixed.
       - name: Restore Dialyzer PLT cache
         uses: actions/cache@v4
         with:
@@ -92,4 +95,9 @@ jobs:
           restore-keys: plt-${{ runner.os }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-
 
       - name: Run Dialyzer
-        run: mix dialyzer --format github
+        env:
+          MIX_ENV: dev
+        run: |
+          mix deps.get
+          mix compile
+          mix dialyzer --format github
