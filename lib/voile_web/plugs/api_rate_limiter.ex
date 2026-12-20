@@ -38,7 +38,11 @@ defmodule VoileWeb.Plugs.APIRateLimiter do
         {:deny, retry_after_ms} ->
           Logger.warning("Rate limit exceeded for #{identifier}")
 
+          # The render path reads conn.params (Phoenix's :format lookup);
+          # guarantee they are fetched even when the conn hasn't gone
+          # through Plug.Parsers yet.
           conn
+          |> fetch_query_params()
           |> put_rate_limit_headers(limit, 0, scale_ms)
           |> put_resp_header("retry-after", to_string(div(retry_after_ms, 1000)))
           |> put_status(:too_many_requests)
